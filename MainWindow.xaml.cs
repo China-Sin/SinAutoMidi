@@ -397,9 +397,54 @@ public partial class MainWindow : Window
         string autoText = _config.AutoSmartTransposeBelowThreshold
             ? $" · 自动移调(<{_config.SmartTransposeThresholdPercent}%)"
             : string.Empty;
+
+        bool prevInit = _isInitializing;
+        _isInitializing = true;
+        if (SldQuickSpeed != null) SldQuickSpeed.Value = Math.Clamp(_config.Speed, 0.5, 2.0);
+        if (TxtQuickSpeedVal != null) TxtQuickSpeedVal.Text = $"{_config.Speed:0.00}x";
+        if (TxtQuickTransposeVal != null) TxtQuickTransposeVal.Text = transText;
+        if (TxtQuickOctaveVal != null) TxtQuickOctaveVal.Text = octText;
+        _isInitializing = prevInit;
+
         TxtParamsSummary.Text =
-            $"倍速 {_config.Speed:0.00}x · 移调 {transText} · 八度 {octText} · 倒计时 {_config.CountdownSeconds}s\n" +
-            $"按键：{pressText} · 超音域：{rangeText}{autoText}";
+            $"倒计时 {_config.CountdownSeconds}s · 按键：{pressText} · 超音域：{rangeText}{autoText}";
+    }
+
+    private void SldQuickSpeed_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_isInitializing) return;
+        _config.Speed = Math.Round(SldQuickSpeed.Value, 2);
+        if (TxtQuickSpeedVal != null) TxtQuickSpeedVal.Text = $"{_config.Speed:0.00}x";
+        ApplyLiveTransposeIfPlaying();
+        SyncFloatingBarSongInfo();
+        ConfigStore.Save(_config);
+    }
+
+    private void BtnQuickTransposeDown_Click(object sender, RoutedEventArgs e) => AdjustQuickTranspose(-1);
+    private void BtnQuickTransposeUp_Click(object sender, RoutedEventArgs e) => AdjustQuickTranspose(+1);
+    private void BtnQuickOctaveDown_Click(object sender, RoutedEventArgs e) => AdjustQuickOctave(-1);
+    private void BtnQuickOctaveUp_Click(object sender, RoutedEventArgs e) => AdjustQuickOctave(+1);
+
+    private void AdjustQuickTranspose(int delta)
+    {
+        int next = Math.Clamp(_transposeSemitones + delta, -12, 12);
+        if (next == _transposeSemitones) return;
+        _transposeSemitones = next;
+        _lastTransposeWasAuto = false;
+        ApplyLiveTransposeIfPlaying();
+        UpdateSongMetaText();
+        UpdateParamsSummary();
+    }
+
+    private void AdjustQuickOctave(int delta)
+    {
+        int next = Math.Clamp(_octaveShift + delta, -2, 2);
+        if (next == _octaveShift) return;
+        _octaveShift = next;
+        _lastTransposeWasAuto = false;
+        ApplyLiveTransposeIfPlaying();
+        UpdateSongMetaText();
+        UpdateParamsSummary();
     }
 
     private void UpdateQueueIndicator()

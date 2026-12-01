@@ -1,7 +1,9 @@
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Threading;
 using MidiAutoPlayer.Core;
 using MidiAutoPlayer.Services;
 
@@ -9,16 +11,34 @@ namespace MidiAutoPlayer;
 
 public partial class FloatingBarWindow : Window
 {
-    private const int WM_NCHITTEST = 0x0084;
-    private static readonly IntPtr HTTRANSPARENT = new(-1);
-    private static readonly IntPtr HTCLIENT = new(1);
+    private const int GWL_EXSTYLE = -20;
+    private const int WS_EX_TRANSPARENT = 0x00000020;
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT
+    {
+        public int X;
+        public int Y;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+
+    [DllImport("user32.dll")]
+    private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetCursorPos(out POINT lpPoint);
+
+    private IntPtr _hwnd;
     private bool _dragging;
     private bool _isLocked;
+    private bool _isClickThroughApplied;
     private double _baseOpacity = 0.92;
     private Point _dragStartScreen;
     private double _dragStartLeft;
     private double _dragStartTop;
+    private readonly DispatcherTimer _unlockHoverTimer;
 
     public event Action? PlayPauseClicked;
     public event Action? StopClicked;
@@ -32,15 +52,16 @@ public partial class FloatingBarWindow : Window
     public FloatingBarWindow()
     {
         InitializeComponent();
+        _unlockHoverTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
+        _unlockHoverTimer.Tick += UnlockHoverTimer_Tick;
+
         SourceInitialized += (_, _) =>
         {
-            var hwnd = new WindowInteropHelper(this).Handle;
-            WindowBoundsHelper.SetNoActivateToolWindow(hwnd);
-            if (HwndSource.FromHwnd(hwnd) is HwndSource src)
-            {
-                src.AddHook(WndProc);
-            }
+            _hwnd = new WindowInteropHelper(this).Handle;
+            WindowBoundsHelper.SetNoActivateToolWindow(_hwnd);
+            ApplyWin32ClickThrough(_isLocked);
         };
+        Closed += (_, _) => _unlockHoverTimer.Stop();
     }
 
     public void SetLocked(bool locked, bool notify = false)
@@ -62,6 +83,17 @@ public partial class FloatingBarWindow : Window
         PanelControls.Opacity = _isLocked ? 0.65 : 1.0;
         RootBorder.Opacity = _baseOpacity;
 
+        if (_isLocked)
+        {
+            ApplyWin32ClickThrough(true);
+            _unlockHoverTimer.Start();
+        }
+        else
+        {
+            _unlockHoverTimer.Stop();
+            ApplyWin32ClickThrough(false);
+        }
+
         if (notify) LockStateChanged?.Invoke(_isLocked);
     }
 
@@ -71,24 +103,23 @@ public partial class FloatingBarWindow : Window
         RootBorder.Opacity = _baseOpacity;
     }
 
-    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    private void UnlockHoverTimer_Tick(object? sender, EventArgs e)
     {
-        if (msg == WM_NCHITTEST && _isLocked)
-        {
-            long lp = lParam.ToInt64();
-            int screenX = (short)(lp & 0xFFFF);
-            int screenY = (short)((lp >> 16) & 0xFFFF);
+        if (!_isLocked || !IsVisible || _hwnd == IntPtr.Zero) return;
+        if (!GetCursorPos(out var pt)) return;
 
-            if (IsPointOverLockButton(screenX, screenY))
-            {
-                handled = true;
-                return HTCLIENT;
-            }
+        // Only disable WS_EX_TRANSPARENT while cursor is directly over the small 🔒 unlock button
+        bool overLock = IsPointOverLockButton(pt.X, pt.Y);
+        ApplyWin32ClickThrough(!overLock);
+    }
 
-            handled = true;
-            return HTTRANSPARENT;
-        }
-        return IntPtr.Zero;
+    private void ApplyWin32ClickThrough(bool enable)
+    {
+        if (_hwnd == IntPtr.Zero || _isClickThroughApplied == enable) return;
+        int ex = GetWindowLong(_hwnd, GWL_EXSTYLE);
+        int next = enable ? (ex | WS_EX_TRANSPARENT) : (ex & ~WS_EX_TRANSPARENT);
+        SetWindowLong(_hwnd, GWL_EXSTYLE, next);
+        _isClickThroughApplied = enable;
     }
 
     private bool IsPointOverLockButton(int screenX, int screenY)
@@ -100,7 +131,6 @@ public partial class FloatingBarWindow : Window
         {
             var topLeft = BtnLock.PointToScreen(new Point(0, 0));
             var bottomRight = BtnLock.PointToScreen(new Point(BtnLock.ActualWidth, BtnLock.ActualHeight));
-            // Give 2px generous hit padding around the lock icon for easy unlocking
             return screenX >= topLeft.X - 2 && screenX <= bottomRight.X + 2
                 && screenY >= topLeft.Y - 2 && screenY <= bottomRight.Y + 2;
         }

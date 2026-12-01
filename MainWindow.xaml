@@ -493,8 +493,8 @@
             <!-- COLUMN 2: Right Playback Card + Current Song Tracks -->
             <Grid Grid.Column="4">
                 <Grid.RowDefinitions>
-                    <RowDefinition Height="*" MinHeight="310"/>
-                    <RowDefinition Height="156" MinHeight="120"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*" MinHeight="120"/>
                 </Grid.RowDefinitions>
 
                 <!-- TOP RIGHT: Playback Control Card -->
@@ -609,12 +609,61 @@
                                     Style="{StaticResource GhostButton}" Click="BtnRepeatMode_Click"/>
                         </Grid>
 
-                        <!-- Multi-line Active Playback Parameters Summary -->
+                        <!-- Quick Speed / Transpose / Octave + Active Parameters Summary -->
                         <Border Grid.Row="5" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="0,1,0,0"
-                                Margin="0,10,0,0" Padding="0,8,0,0">
-                            <TextBlock x:Name="TxtParamsSummary" FontSize="11.5" LineHeight="18"
-                                       Foreground="{DynamicResource TextSecondaryBrush}"
-                                       VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                Margin="0,12,0,0" Padding="0,10,0,0">
+                            <StackPanel>
+                                <!-- Quick Speed Slider -->
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="42"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="42"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="倍速" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                                    <Slider x:Name="SldQuickSpeed" Grid.Column="1" Minimum="0.5" Maximum="2.0" Value="1.0"
+                                            TickFrequency="0.05" IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                            ValueChanged="SldQuickSpeed_ValueChanged"/>
+                                    <TextBlock x:Name="TxtQuickSpeedVal" Grid.Column="2" Text="1.00x" FontSize="12" FontWeight="SemiBold"
+                                               HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                </Grid>
+
+                                <!-- Quick Transpose & Octave Steppers -->
+                                <Grid Margin="0,0,0,9">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="12"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <Border Grid.Column="0" Background="{DynamicResource SurfaceAltBrush}" CornerRadius="7" Padding="8,4">
+                                        <Grid>
+                                            <TextBlock Text="移调" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                <Button Content="-" Style="{StaticResource CompactIconButton}" MinWidth="24" MinHeight="22" Padding="0" FontSize="12" Click="BtnQuickTransposeDown_Click"/>
+                                                <TextBlock x:Name="TxtQuickTransposeVal" Text="0" Width="28" TextAlignment="Center" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                                <Button Content="+" Style="{StaticResource CompactIconButton}" MinWidth="24" MinHeight="22" Padding="0" FontSize="12" Click="BtnQuickTransposeUp_Click"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+
+                                    <Border Grid.Column="2" Background="{DynamicResource SurfaceAltBrush}" CornerRadius="7" Padding="8,4">
+                                        <Grid>
+                                            <TextBlock Text="八度" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                <Button Content="-" Style="{StaticResource CompactIconButton}" MinWidth="24" MinHeight="22" Padding="0" FontSize="12" Click="BtnQuickOctaveDown_Click"/>
+                                                <TextBlock x:Name="TxtQuickOctaveVal" Text="0" Width="28" TextAlignment="Center" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                                <Button Content="+" Style="{StaticResource CompactIconButton}" MinWidth="24" MinHeight="22" Padding="0" FontSize="12" Click="BtnQuickOctaveUp_Click"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+                                </Grid>
+
+                                <!-- Multi-line Active Playback Parameters Summary -->
+                                <TextBlock x:Name="TxtParamsSummary" FontSize="11.5" LineHeight="18"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                           VerticalAlignment="Center" TextWrapping="Wrap"/>
+                            </StackPanel>
                         </Border>
                     </Grid>
                 </Border>
