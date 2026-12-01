@@ -157,7 +157,7 @@ public sealed class WebDavSyncService : IDisposable
                     Sha256 = hash,
                     FileName = fileName,
                     RemoteFileName = remoteFileName,
-                    Title = Path.GetFileNameWithoutExtension(fileName),
+                    Title = config.GetDisplayTitle(localPath, Path.GetFileNameWithoutExtension(fileName)),
                     UpdatedUtc = DateTime.UtcNow.ToString("O")
                 };
             }
@@ -267,6 +267,13 @@ public sealed class WebDavSyncService : IDisposable
                     {
                         config.UnexcludeFile(localPath);
                         config.AddFavorite(localPath);
+                        string defaultStem = Path.GetFileNameWithoutExtension(localPath);
+                        if (!string.IsNullOrWhiteSpace(entry.Title) &&
+                            !entry.Title.Equals(defaultStem, StringComparison.OrdinalIgnoreCase) &&
+                            config.GetDisplayTitle(localPath, defaultStem).Equals(defaultStem, StringComparison.OrdinalIgnoreCase))
+                        {
+                            config.SetCustomSongName(localPath, entry.Title);
+                        }
                     }
                 }
 

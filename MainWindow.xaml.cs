@@ -301,13 +301,20 @@ public partial class MainWindow : Window
         _floatingBar.StopClicked += EmergencyStop;
         _floatingBar.PrevClicked += PlayPrevSong;
         _floatingBar.NextClicked += PlayNextSong;
-        _floatingBar.ShowMainClicked += RestoreAndActivate;
         _floatingBar.HideRequested += () =>
         {
             _floatingBar.Hide();
             _config.ShowFloatingBar = false;
             UpdateFloatingToggleVisual();
         };
+        _floatingBar.LockStateChanged += locked =>
+        {
+            _config.FloatingBarLocked = locked;
+            ConfigStore.Save(_config);
+            SetStatus(locked ? "悬浮条已锁定（仅查看，鼠标可穿透，点击 🔒 解锁）" : "悬浮条已解锁");
+        };
+        _floatingBar.SetBaseOpacity(_config.FloatingBarOpacity);
+        _floatingBar.SetLocked(_config.FloatingBarLocked, notify: false);
     }
 
     private void WireLibraryWatcher()
@@ -390,7 +397,9 @@ public partial class MainWindow : Window
         string autoText = _config.AutoSmartTransposeBelowThreshold
             ? $" · 自动移调(<{_config.SmartTransposeThresholdPercent}%)"
             : string.Empty;
-        TxtParamsSummary.Text = $"倍速 {_config.Speed:0.00}x · 移调 {transText} · 八度 {octText} · 倒计时 {_config.CountdownSeconds}s · {pressText} · {rangeText}{autoText}";
+        TxtParamsSummary.Text =
+            $"倍速 {_config.Speed:0.00}x · 移调 {transText} · 八度 {octText} · 倒计时 {_config.CountdownSeconds}s\n" +
+            $"按键：{pressText} · 超音域：{rangeText}{autoText}";
     }
 
     private void UpdateQueueIndicator()
@@ -618,7 +627,8 @@ public partial class MainWindow : Window
                 _allLibrarySongs.Add(new LibrarySongItem
                 {
                     FilePath = path,
-                    Title = song.Title,
+                    OriginalTitle = song.Title,
+                    Title = _config.GetDisplayTitle(path, song.Title),
                     DurationMs = song.DurationMs,
                     TrackCount = song.Tracks.Count,
                     NoteCount = song.Notes.Count,
@@ -687,7 +697,8 @@ public partial class MainWindow : Window
                     _allFavoriteSongs.Add(new LibrarySongItem
                     {
                         FilePath = path,
-                        Title = parsed.Title,
+                        OriginalTitle = parsed.Title,
+                        Title = _config.GetDisplayTitle(path, parsed.Title),
                         DurationMs = parsed.DurationMs,
                         TrackCount = parsed.Tracks.Count,
                         NoteCount = parsed.Notes.Count,
@@ -736,7 +747,8 @@ public partial class MainWindow : Window
                             _currentViewSourceSongs.Add(new LibrarySongItem
                             {
                                 FilePath = norm,
-                                Title = parsed.Title,
+                                OriginalTitle = parsed.Title,
+                                Title = _config.GetDisplayTitle(norm, parsed.Title),
                                 DurationMs = parsed.DurationMs,
                                 TrackCount = parsed.Tracks.Count,
                                 NoteCount = parsed.Notes.Count,
@@ -763,7 +775,9 @@ public partial class MainWindow : Window
         foreach (var item in _currentViewSourceSongs)
         {
             item.BatchCheckVisibility = _isBatchMode ? Visibility.Visible : Visibility.Collapsed;
-            if (string.IsNullOrEmpty(q) || item.Title.Contains(q, StringComparison.OrdinalIgnoreCase))
+            if (string.IsNullOrEmpty(q)
+                || item.Title.Contains(q, StringComparison.OrdinalIgnoreCase)
+                || item.OriginalTitle.Contains(q, StringComparison.OrdinalIgnoreCase))
             {
                 _filteredLibrary.Add(item);
             }
@@ -975,7 +989,7 @@ public partial class MainWindow : Window
             else if (_config.AutoSmartTransposeBelowThreshold)
                 TryAutoSmartTransposeIfBelowThreshold(silent: false);
 
-            TxtCurrentTitle.Text = song.Title;
+            TxtCurrentTitle.Text = _config.GetDisplayTitle(song.FilePath, song.Title);
             UpdateSongMetaText();
             UpdateParamsSummary();
             UpdateCurrentFavoriteButton();
@@ -1135,7 +1149,10 @@ public partial class MainWindow : Window
             "universal_36_keys" => "通用 36键",
             _ => _currentPreset.Name.Length > 12 ? _currentPreset.Name[..12] + "…" : _currentPreset.Name
         };
-        _floatingBar.UpdateSong(_currentSong?.Title ?? "未选择曲谱", shortPreset, _config.Speed);
+        string displayTitle = _currentSong == null
+            ? "未选择曲谱"
+            : _config.GetDisplayTitle(_currentSong.FilePath, _currentSong.Title);
+        _floatingBar.UpdateSong(displayTitle, shortPreset, _config.Speed);
     }
 
     private PlaybackOptions BuildPlaybackOptions()
@@ -1855,6 +1872,51 @@ public partial class MainWindow : Window
             ToggleFavoritePath(item.FilePath, item.Title);
     }
 
+    private void MenuLibraryRename_Click(object sender, RoutedEventArgs e)
+    {
+        if (LstLibrary.SelectedItem is not LibrarySongItem item) return;
+
+        string orig = string.IsNullOrWhiteSpace(item.OriginalTitle)
+            ? Path.GetFileNameWithoutExtension(item.FilePath)
+            : item.OriginalTitle;
+        var dlg = new TextInputDialog(
+            "自定义曲谱名称",
+            $"输入显示名称（例：{orig}（中文别名）），留空可恢复原名：",
+            item.Title)
+        {
+            Owner = this
+        };
+        if (dlg.ShowDialog() != true) return;
+
+        string input = dlg.InputText.Trim();
+        bool restore = string.IsNullOrEmpty(input) || input.Equals(orig, StringComparison.Ordinal);
+        _config.SetCustomSongName(item.FilePath, restore ? null : input);
+        ConfigStore.Save(_config);
+
+        string newDisplay = _config.GetDisplayTitle(item.FilePath, orig);
+        string norm = AppConfig.NormalizePath(item.FilePath);
+        foreach (var s in _allLibrarySongs)
+        {
+            if (AppConfig.NormalizePath(s.FilePath).Equals(norm, StringComparison.OrdinalIgnoreCase))
+                s.Title = newDisplay;
+        }
+        foreach (var s in _allFavoriteSongs)
+        {
+            if (AppConfig.NormalizePath(s.FilePath).Equals(norm, StringComparison.OrdinalIgnoreCase))
+                s.Title = newDisplay;
+        }
+        LstLibrary.Items.Refresh();
+
+        if (_currentSong != null && AppConfig.NormalizePath(_currentSong.FilePath).Equals(norm, StringComparison.OrdinalIgnoreCase))
+        {
+            TxtCurrentTitle.Text = newDisplay;
+            SyncFloatingBarSongInfo();
+        }
+
+        ScheduleAutoUploadFavorites();
+        SetStatus(restore ? $"已恢复原名：《{orig}》" : $"已自定义曲名：《{newDisplay}》", StatusLevel.Success);
+    }
+
     private void BtnClearFavorites_Click(object sender, RoutedEventArgs e)
     {
         if (_config.FavoritePaths.Count == 0) return;
@@ -2029,6 +2091,8 @@ public partial class MainWindow : Window
             _config.OnlyWhenGameFocused = dlg.ResultOnlyWhenGameFocused;
             _config.AutoSmartTransposeBelowThreshold = dlg.ResultAutoSmartTransposeBelowThreshold;
             _config.SmartTransposeThresholdPercent = dlg.ResultSmartTransposeThresholdPercent;
+            _config.FloatingBarOpacity = dlg.ResultFloatingBarOpacity;
+            _floatingBar.SetBaseOpacity(_config.FloatingBarOpacity);
             _config.Hotkeys = dlg.ResultHotkeys;
 
             if (_config.AutoSmartTransposeBelowThreshold && !dlg.UserModifiedTransposeInDialog && _currentSong != null)

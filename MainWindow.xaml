@@ -245,6 +245,7 @@
                                     <ContextMenu x:Name="CtxLibraryMenu">
                                         <MenuItem Header="加载并播放" Click="MenuLibraryPlay_Click"/>
                                         <MenuItem Header="收藏 / 取消收藏" Click="MenuLibraryToggleFavorite_Click"/>
+                                        <MenuItem Header="重命名（自定义名称）" Click="MenuLibraryRename_Click"/>
                                         <MenuItem x:Name="MenuAddToPlaylist" Header="添加到列表"/>
                                         <MenuItem Header="打开所在文件夹" Click="MenuLibraryOpenFolder_Click"/>
                                         <Separator/>
@@ -492,8 +493,8 @@
             <!-- COLUMN 2: Right Playback Card + Current Song Tracks -->
             <Grid Grid.Column="4">
                 <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="*" MinHeight="310"/>
+                    <RowDefinition Height="156" MinHeight="120"/>
                 </Grid.RowDefinitions>
 
                 <!-- TOP RIGHT: Playback Control Card -->
@@ -608,50 +609,47 @@
                                     Style="{StaticResource GhostButton}" Click="BtnRepeatMode_Click"/>
                         </Grid>
 
-                        <!-- Compact Active Playback Parameters Summary -->
+                        <!-- Multi-line Active Playback Parameters Summary -->
                         <Border Grid.Row="5" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="0,1,0,0"
                                 Margin="0,10,0,0" Padding="0,8,0,0">
-                            <TextBlock x:Name="TxtParamsSummary" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"
-                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock x:Name="TxtParamsSummary" FontSize="11.5" LineHeight="18"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                       VerticalAlignment="Center" TextWrapping="Wrap"/>
                         </Border>
                     </Grid>
                 </Border>
 
-                <!-- BOTTOM RIGHT: Current Song Tracks -->
-                <Border Grid.Row="1" Style="{StaticResource CardBorder}">
+                <!-- BOTTOM RIGHT: Current Song Tracks (Compact) -->
+                <Border Grid.Row="1" Style="{StaticResource CardBorder}" Padding="12,10">
                     <Grid>
                         <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="*"/>
                         </Grid.RowDefinitions>
 
-                        <Grid Grid.Row="0" Margin="0,0,0,4">
+                        <Grid Grid.Row="0" Margin="0,0,0,8">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBlock Text="歌曲音轨" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center"/>
-                                <TextBlock x:Name="TxtQueueIndicator" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"
+                                <TextBlock Text="歌曲音轨" FontWeight="SemiBold" FontSize="13.5" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="TxtQueueIndicator" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"
                                            VerticalAlignment="Center" Margin="8,0,0,0"/>
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                                 <Button Content="仅主旋律" ToolTip="一键只保留高音主旋律/右手音轨"
-                                        Style="{StaticResource GhostButton}" Padding="7,3" FontSize="11" Margin="0,0,4,0" Click="BtnSoloHighTrack_Click"/>
+                                        Style="{StaticResource GhostButton}" Padding="6,2" FontSize="11" Margin="0,0,4,0" Click="BtnSoloHighTrack_Click"/>
                                 <Button Content="非鼓轨" ToolTip="勾选全部旋律与伴奏轨，自动跳过鼓轨"
-                                        Style="{StaticResource GhostButton}" Padding="7,3" FontSize="11" Margin="0,0,4,0" Click="BtnSelectAllTracks_Click"/>
-                                <Button Content="全选" Style="{StaticResource GhostButton}" Padding="7,3" FontSize="11" Click="BtnCheckAllTracks_Click"/>
+                                        Style="{StaticResource GhostButton}" Padding="6,2" FontSize="11" Margin="0,0,4,0" Click="BtnSelectAllTracks_Click"/>
+                                <Button Content="全选" Style="{StaticResource GhostButton}" Padding="6,2" FontSize="11" Click="BtnCheckAllTracks_Click"/>
                             </StackPanel>
                         </Grid>
 
-                        <TextBlock Grid.Row="1" Text="可取消勾选伴奏或 [打击乐] 轨，仅演奏主旋律。"
-                                   FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,8"/>
-
-                        <Grid Grid.Row="2">
+                        <Grid Grid.Row="1">
                             <ScrollViewer VerticalScrollBarVisibility="Auto">
                                 <ItemsControl x:Name="LstTracks">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                            <Border Background="{DynamicResource SurfaceAltBrush}" CornerRadius="7" Padding="9,6" Margin="0,0,0,6">
+                                            <Border Background="{DynamicResource SurfaceAltBrush}" CornerRadius="6" Padding="8,5" Margin="0,0,0,5">
                                                 <CheckBox Content="{Binding DisplayName}" IsChecked="{Binding IsEnabled, Mode=TwoWay}"
-                                                          Checked="TrackCheck_Changed" Unchecked="TrackCheck_Changed"/>
+                                                          FontSize="12" Checked="TrackCheck_Changed" Unchecked="TrackCheck_Changed"/>
                                             </Border>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>

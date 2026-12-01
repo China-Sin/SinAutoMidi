@@ -144,6 +144,20 @@
                                   Checked="Option_Changed" Unchecked="Option_Changed"/>
                     </StackPanel>
 
+                    <Border Height="1" Background="{DynamicResource BorderBrushSubtle}" Margin="0,4,0,10"/>
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="86"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="48"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="悬浮条透明度" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        <Slider x:Name="SldFloatingOpacity" Grid.Column="1" Minimum="0.25" Maximum="1.0" Value="0.92"
+                                TickFrequency="0.05" IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                ValueChanged="SldFloatingOpacity_ValueChanged"/>
+                        <TextBlock x:Name="TxtFloatingOpacityVal" Grid.Column="2" Text="92%" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                    </Grid>
+
                     <TextBlock x:Name="TxtParamHint" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"
                                TextWrapping="Wrap" Margin="0,4,0,0"/>
                 </StackPanel>

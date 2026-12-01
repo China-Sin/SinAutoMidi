@@ -40,7 +40,7 @@
                 </Grid.ColumnDefinitions>
 
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock Text="⋮⋮" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,6,0" FontSize="12"/>
+                    <TextBlock x:Name="TxtDragHandle" Text="⋮⋮" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,6,0" FontSize="12"/>
                     <TextBlock x:Name="TxtTitle" Text="未选择曲谱" FontWeight="SemiBold" FontSize="12.5"
                                TextTrimming="CharacterEllipsis" MaxWidth="220" VerticalAlignment="Center"/>
                 </StackPanel>
@@ -50,10 +50,10 @@
                     <TextBlock x:Name="TxtActiveKeys" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}"/>
                 </Border>
 
-                <Button Grid.Column="2" Content="主" ToolTip="打开主窗口" Width="24" Height="22" Padding="0"
+                <Button x:Name="BtnLock" Grid.Column="2" Content="🔓" ToolTip="锁定悬浮条（开启鼠标穿透，仅查看）" Width="24" Height="22" Padding="0"
                         FontSize="11" Margin="2,0" Style="{StaticResource GhostButton}"
-                        Click="BtnShowMain_Click" Focusable="False"/>
-                <Button Grid.Column="3" Content="×" ToolTip="隐藏悬浮条" Width="24" Height="22" Padding="0"
+                        Click="BtnLock_Click" Focusable="False"/>
+                <Button x:Name="BtnHide" Grid.Column="3" Content="×" ToolTip="隐藏悬浮条" Width="24" Height="22" Padding="0"
                         FontSize="12" Margin="2,0,0,0" Style="{StaticResource GhostButton}"
                         Click="BtnHide_Click" Focusable="False"/>
             </Grid>
@@ -80,7 +80,7 @@
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
 
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <StackPanel x:Name="PanelControls" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button Content="⏮" ToolTip="上一首" Width="30" Height="26" Padding="0" Margin="0,0,4,0"
                             Style="{StaticResource GhostButton}" Click="BtnPrev_Click" Focusable="False"/>
                     <Button x:Name="BtnPlayPause" Content="▶ 播放" Height="26" Padding="10,0" Margin="0,0,4,0"

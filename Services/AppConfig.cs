@@ -10,6 +10,7 @@ public sealed class LibrarySongItem
 {
     public string FilePath { get; set; } = string.Empty;
     public string Title { get; set; } = string.Empty;
+    public string OriginalTitle { get; set; } = string.Empty;
     public double DurationMs { get; set; }
     public int TrackCount { get; set; }
     public int NoteCount { get; set; }
@@ -84,6 +85,7 @@ public sealed class AppConfig
     public List<string> ImportedFiles { get; set; } = new();
     public List<string> ExcludedFiles { get; set; } = new();
     public List<string> FavoritePaths { get; set; } = new();
+    public Dictionary<string, string> CustomSongNames { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public List<PlaylistModel> Playlists { get; set; } = new();
     public string ActivePlaylistId { get; set; } = string.Empty;
     public RepeatPlayMode RepeatMode { get; set; } = RepeatPlayMode.ListLoop;
@@ -98,6 +100,7 @@ public sealed class AppConfig
     public bool AutoSmartTransposeBelowThreshold { get; set; } = false;
     public int SmartTransposeThresholdPercent { get; set; } = 85;
     public bool ShowFloatingBar { get; set; } = true;
+    public bool FloatingBarLocked { get; set; } = false;
     public double FloatingBarOpacity { get; set; } = 0.92;
     public HotkeyConfig Hotkeys { get; set; } = new();
     public OnlineLibraryConfig Online { get; set; } = new();
@@ -194,6 +197,39 @@ public sealed class AppConfig
         return removed;
     }
 
+    public string GetDisplayTitle(string? filePath, string fallbackTitle)
+    {
+        if (string.IsNullOrWhiteSpace(filePath) || CustomSongNames == null) return fallbackTitle;
+        string norm = NormalizePath(filePath);
+        if (CustomSongNames.TryGetValue(norm, out var custom) && !string.IsNullOrWhiteSpace(custom))
+            return custom.Trim();
+        foreach (var kv in CustomSongNames)
+        {
+            if (NormalizePath(kv.Key).Equals(norm, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(kv.Value))
+                return kv.Value.Trim();
+        }
+        return fallbackTitle;
+    }
+
+    public void SetCustomSongName(string? filePath, string? customName)
+    {
+        if (string.IsNullOrWhiteSpace(filePath)) return;
+        CustomSongNames ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        string norm = NormalizePath(filePath);
+
+        // Remove any case-variant keys first
+        var existingKeys = CustomSongNames.Keys
+            .Where(k => NormalizePath(k).Equals(norm, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        foreach (var k in existingKeys) CustomSongNames.Remove(k);
+
+        string trimmed = (customName ?? string.Empty).Trim();
+        if (!string.IsNullOrEmpty(trimmed))
+        {
+            CustomSongNames[norm] = trimmed;
+        }
+    }
+
     /// <summary>
     /// 清理所有已被外部删除的本地文件与失效目录引用，返回是否有变动。
     /// </summary>
@@ -209,6 +245,16 @@ public sealed class AppConfig
 
         int exRemoved = ExcludedFiles.RemoveAll(p => string.IsNullOrWhiteSpace(p) || !File.Exists(p));
         if (exRemoved > 0) changed = true;
+
+        if (CustomSongNames != null && CustomSongNames.Count > 0)
+        {
+            var deadNameKeys = CustomSongNames.Keys.Where(p => string.IsNullOrWhiteSpace(p) || !File.Exists(p)).ToList();
+            foreach (var k in deadNameKeys)
+            {
+                CustomSongNames.Remove(k);
+                changed = true;
+            }
+        }
 
         foreach (var pl in Playlists)
         {
@@ -311,6 +357,9 @@ public static class ConfigStore
         cfg.ImportedFiles ??= new List<string>();
         cfg.ExcludedFiles ??= new List<string>();
         cfg.FavoritePaths ??= new List<string>();
+        cfg.CustomSongNames = cfg.CustomSongNames == null
+            ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            : new Dictionary<string, string>(cfg.CustomSongNames, StringComparer.OrdinalIgnoreCase);
         cfg.MainWindowRect ??= new SavedWindowRect();
         cfg.FloatingBarRect ??= new SavedWindowRect();
         cfg.SmartTransposeThresholdPercent = Math.Clamp(cfg.SmartTransposeThresholdPercent, 50, 99);

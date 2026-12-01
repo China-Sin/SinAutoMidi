@@ -30,6 +30,7 @@ public partial class SettingsWindow : Window
     public bool ResultOnlyWhenGameFocused { get; private set; }
     public bool ResultAutoSmartTransposeBelowThreshold { get; private set; }
     public int ResultSmartTransposeThresholdPercent { get; private set; }
+    public double ResultFloatingBarOpacity { get; private set; } = 0.92;
     public bool UserModifiedTransposeInDialog { get; private set; }
     public HotkeyConfig ResultHotkeys { get; private set; } = new();
     public bool OnlineSourcesChanged { get; private set; }
@@ -81,6 +82,9 @@ public partial class SettingsWindow : Window
         SldHitRateThreshold.Value = threshold;
         UpdateThresholdLabel(threshold);
         ChkAutoSmartTranspose.IsChecked = _config.AutoSmartTransposeBelowThreshold;
+
+        SldFloatingOpacity.Value = Math.Clamp(_config.FloatingBarOpacity, 0.25, 1.0);
+        TxtFloatingOpacityVal.Text = $"{(int)Math.Round(SldFloatingOpacity.Value * 100)}%";
 
         BtnSmartTranspose.IsEnabled = _currentSong != null;
 
@@ -237,6 +241,12 @@ public partial class SettingsWindow : Window
     private void SldSpeed_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (TxtSpeedVal != null) TxtSpeedVal.Text = $"{SldSpeed.Value:0.00}x";
+    }
+
+    private void SldFloatingOpacity_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (TxtFloatingOpacityVal != null)
+            TxtFloatingOpacityVal.Text = $"{(int)Math.Round(SldFloatingOpacity.Value * 100)}%";
     }
 
     private void SldTranspose_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -396,6 +406,8 @@ public partial class SettingsWindow : Window
             SldHitRateThreshold.Value = 85;
             UpdateThresholdLabel(85);
             ChkAutoSmartTranspose.IsChecked = false;
+            SldFloatingOpacity.Value = 0.92;
+            TxtFloatingOpacityVal.Text = "92%";
             _isInitializing = false;
             UserModifiedTransposeInDialog = true;
             UpdateHitRateHint();
@@ -425,6 +437,7 @@ public partial class SettingsWindow : Window
         ResultOnlyWhenGameFocused = ChkOnlyGameFocused.IsChecked == true;
         ResultAutoSmartTransposeBelowThreshold = ChkAutoSmartTranspose.IsChecked == true;
         ResultSmartTransposeThresholdPercent = Math.Clamp((int)Math.Round(SldHitRateThreshold.Value), 50, 99);
+        ResultFloatingBarOpacity = Math.Round(Math.Clamp(SldFloatingOpacity.Value, 0.25, 1.0), 2);
         ResultHotkeys = new HotkeyConfig
         {
             PlayPause = TxtPlayPause.Text.Trim(),
