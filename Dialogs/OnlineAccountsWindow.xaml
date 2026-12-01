@@ -1,0 +1,263 @@
+<Window x:Class="MidiAutoPlayer.Dialogs.OnlineAccountsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Style="{StaticResource AppWindowStyle}"
+        Title="账号登录与曲库源"
+        Width="520" Height="245"
+        MinWidth="460" MinHeight="225"
+        WindowStartupLocation="CenterOwner">
+    <Grid Margin="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Clean 2-Tab Switcher (Removed redundant Free Sites / Watcher tab) -->
+        <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+            <Button x:Name="BtnTabGitHub" Content="GitHub 账号" Style="{StaticResource PrimaryButton}" Padding="12,5" Margin="0,0,8,0" Click="BtnTabGitHub_Click"/>
+            <Button x:Name="BtnTabCustom" Content="自定义曲库源" Style="{StaticResource GhostButton}" Padding="12,5" Click="BtnTabCustom_Click"/>
+        </StackPanel>
+
+        <!-- TAB 1: Compact GitHub Account + Collapsible Advanced Repo Subscriptions -->
+        <Grid x:Name="PanelGitHub" Grid.Row="1">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <!-- GitHub Login Card -->
+            <Border Style="{StaticResource CardBorder}" Padding="12,10" Margin="0,0,0,8">
+                <Grid>
+                    <!-- Compact view when already logged in -->
+                    <Grid x:Name="PanelGhLoggedIn" Visibility="Collapsed">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Border Background="#2222C55E" CornerRadius="5" Padding="7,2" Margin="0,0,8,0">
+                                <TextBlock Text="✓ 已登录 GitHub" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource SuccessBrush}"/>
+                            </Border>
+                            <TextBlock x:Name="TxtGhLoggedInUser" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            <TextBlock Text="（已加密保存）" FontSize="11.5"
+                                       Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                        </StackPanel>
+                        <Button x:Name="BtnGhLogout" Grid.Column="1" Content="退出登录" Style="{StaticResource GhostButton}" Padding="10,4" Click="BtnGhLogout_Click"/>
+                    </Grid>
+
+                    <!-- Compact login form when not logged in -->
+                    <StackPanel x:Name="PanelGhLoggedOut">
+                        <Grid Margin="0,0,0,6">
+                            <TextBlock Text="GitHub 账号登录（可选 · Token 本机加密保存）" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            <TextBlock Text="未登录" HorizontalAlignment="Right" FontSize="11.5"
+                                       Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                        </Grid>
+                        <TextBlock Text="不登录也可免费使用内置全网曲库；登录后可解锁 5000 次/小时 GitHub 额度。点「获取 Token」生成 ghp_ 字符粘贴到下方即可。"
+                                   FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <PasswordBox x:Name="PwdGhToken" Padding="8,5"
+                                         Background="{DynamicResource SurfaceAltBrush}"
+                                         Foreground="{DynamicResource TextPrimaryBrush}"
+                                         BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1"/>
+                            <Button Grid.Column="1" Content="获取 Token" Style="{StaticResource GhostButton}" Padding="9,5" Margin="6,0,0,0" Click="BtnOpenGhTokenPage_Click"/>
+                            <Button x:Name="BtnGhLogin" Grid.Column="2" Content="验证登录" Style="{StaticResource PrimaryButton}" Padding="10,5" Margin="6,0,0,0" Click="BtnGhLogin_Click"/>
+                        </Grid>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Collapsible Advanced Toggle Bar -->
+            <Grid Grid.Row="1" Margin="2,0,2,6">
+                <TextBlock x:Name="TxtRepoSummary" Text="已内置 26 个精选 GitHub 曲库，一般无需手动管理"
+                           FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                <Button x:Name="BtnToggleAdvancedRepos" Content="高级：管理仓库订阅 ▾"
+                        HorizontalAlignment="Right" Style="{StaticResource GhostButton}" Padding="8,3" FontSize="11"
+                        Click="BtnToggleAdvancedRepos_Click"/>
+            </Grid>
+
+            <!-- Advanced GitHub Repos & Discovery (Collapsed by default!) -->
+            <Border x:Name="PanelAdvancedRepos" Grid.Row="2" Style="{StaticResource CardBorder}" Padding="10" Visibility="Collapsed">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="10"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Subscribed Repos -->
+                    <Grid Grid.Column="0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <Grid Margin="0,0,0,6">
+                            <TextBlock x:Name="TxtSubscribedTitle" Text="已订阅仓库" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            <Button Content="恢复精选" HorizontalAlignment="Right" ToolTip="一键补全内置精选 MIDI 仓库"
+                                    Style="{StaticResource GhostButton}" Padding="6,2" FontSize="10.5" Click="BtnRestoreCuratedRepos_Click"/>
+                        </Grid>
+                        <Grid Grid.Row="1" Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="TxtAddRepo" ToolTip="输入 owner/repo，例如 GarthTB/Piano-MIDI"/>
+                            <Button Grid.Column="1" Content="添加" Style="{StaticResource GhostButton}" Padding="8,4" Margin="5,0,0,0" Click="BtnAddRepo_Click"/>
+                        </Grid>
+                        <ListBox x:Name="LstRepos" Grid.Row="2">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{Binding}" FontSize="11.5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                        <Button Grid.Column="1" Content="×" Style="{StaticResource CompactIconButton}"
+                                                Tag="{Binding}" Click="BtnRemoveRepo_Click"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </Grid>
+
+                    <!-- Discover New MIDI Repos -->
+                    <Grid Grid.Column="2">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <TextBlock Text="发现新 MIDI 仓库" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                        <Grid Grid.Row="1" Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="TxtDiscoverRepo" Text="genshin" KeyDown="TxtDiscoverRepo_KeyDown"/>
+                            <Button x:Name="BtnDiscoverRepo" Grid.Column="1" Content="搜仓库" Style="{StaticResource PrimaryButton}" Padding="8,4" Margin="5,0,0,0" Click="BtnDiscoverRepo_Click"/>
+                        </Grid>
+                        <ListBox x:Name="LstDiscoveredRepos" Grid.Row="2">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding FullName}" FontSize="11.5" FontWeight="Medium" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{Binding Description}" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
+                                        </StackPanel>
+                                        <Button Grid.Column="1" Content="+" ToolTip="添加到订阅仓库" Style="{StaticResource CompactIconButton}"
+                                                Margin="5,0,0,0" Tag="{Binding FullName}" Click="BtnSubscribeDiscovered_Click"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </Grid>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- TAB 2: Custom Online Sources with Login Auth -->
+        <Grid x:Name="PanelCustom" Grid.Row="1" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <Border Style="{StaticResource CardBorder}" Padding="12,10" Margin="0,0,0,10">
+                <StackPanel>
+                    <TextBlock Text="添加自定义 / 需登录的在线曲库（JSON 索引格式）" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                    <TextBlock Text="支持返回 JSON 数组 [{&quot;title&quot;:&quot;曲名&quot;, &quot;url&quot;:&quot;https://.../a.mid&quot;}]，URL 可包含 {query}。凭据经 DPAPI 加密保存。"
+                               FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                    <Grid Margin="0,0,0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="64"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="10"/>
+                            <ColumnDefinition Width="64"/>
+                            <ColumnDefinition Width="145"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="曲库名称" VerticalAlignment="Center"/>
+                        <TextBox x:Name="TxtSrcName" Grid.Column="1"/>
+                        <TextBlock Grid.Column="3" Text="登录方式" VerticalAlignment="Center"/>
+                        <ComboBox x:Name="CmbSrcAuth" Grid.Column="4" SelectionChanged="CmbSrcAuth_SelectionChanged">
+                            <ComboBoxItem Content="无需登录" Tag="0" IsSelected="True"/>
+                            <ComboBoxItem Content="账号密码 (Basic)" Tag="1"/>
+                            <ComboBoxItem Content="Bearer Token" Tag="2"/>
+                            <ComboBoxItem Content="Cookie 凭据" Tag="3"/>
+                        </ComboBox>
+                    </Grid>
+                    <Grid Margin="0,0,0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="64"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="索引 URL" VerticalAlignment="Center"/>
+                        <TextBox x:Name="TxtSrcUrl" Grid.Column="1"/>
+                    </Grid>
+                    <Grid x:Name="GridSrcCreds" Margin="0,0,0,8" Visibility="Collapsed">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="64"/>
+                            <ColumnDefinition Width="0.7*"/>
+                            <ColumnDefinition Width="10"/>
+                            <ColumnDefinition Width="75"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="LblSrcUser" Text="账号" VerticalAlignment="Center"/>
+                        <TextBox x:Name="TxtSrcUser" Grid.Column="1"/>
+                        <TextBlock x:Name="LblSrcSecret" Grid.Column="3" Text="密码 / Token" VerticalAlignment="Center"/>
+                        <PasswordBox x:Name="PwdSrcSecret" Grid.Column="4" Padding="8,5"
+                                     Background="{DynamicResource SurfaceAltBrush}"
+                                     Foreground="{DynamicResource TextPrimaryBrush}"
+                                     BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1"/>
+                    </Grid>
+                    <Button Content="保存自定义曲库源" HorizontalAlignment="Right" Style="{StaticResource PrimaryButton}" Padding="10,5" Click="BtnSaveCustomSource_Click"/>
+                </StackPanel>
+            </Border>
+
+            <Border Grid.Row="1" Style="{StaticResource CardBorder}" Padding="10">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <TextBlock Text="已保存的自定义曲库源" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                    <ListBox x:Name="LstCustomSources" Grid.Row="1">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Name}" FontWeight="Medium"/>
+                                        <TextBlock Text="{Binding IndexUrl}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
+                                    </StackPanel>
+                                    <Button Grid.Column="1" Content="删除" Style="{StaticResource GhostButton}" Padding="8,3"
+                                            Tag="{Binding Id}" Click="BtnDeleteCustomSource_Click"/>
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- Footer -->
+        <Grid Grid.Row="2" Margin="0,10,0,0">
+            <TextBlock x:Name="TxtDialogStatus" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,10,0"/>
+            <Button Content="完成关闭" HorizontalAlignment="Right" Style="{StaticResource PrimaryButton}" Padding="12,5" Click="BtnClose_Click"/>
+        </Grid>
+    </Grid>
+</Window>

@@ -1,0 +1,22 @@
+# Build & Publish artifacts
+bin/
+obj/
+publish/
+out/
+
+# Local runtime data, user config (contains DPAPI encrypted tokens), downloads & tools
+Data/
+Tools/
+*.mid
+*.midi
+
+# IDE / Editor
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.sln.docstates
+*.DotSettings.user
+Thumbs.db
+.DS_Store

@@ -1,0 +1,434 @@
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using System.Windows;
+using MidiAutoPlayer.Core;
+
+namespace MidiAutoPlayer.Services;
+
+public sealed class LibrarySongItem
+{
+    public string FilePath { get; set; } = string.Empty;
+    public string Title { get; set; } = string.Empty;
+    public double DurationMs { get; set; }
+    public int TrackCount { get; set; }
+    public int NoteCount { get; set; }
+    public double InitialBpm { get; set; }
+    public bool IsFavorite { get; set; }
+    public bool IsBatchChecked { get; set; }
+    public Visibility BatchCheckVisibility { get; set; } = Visibility.Collapsed;
+
+    public string DurationText => FormatMs(DurationMs);
+    public string FavoriteIcon => IsFavorite ? "★" : "☆";
+    public string FavoriteTooltip => IsFavorite ? "取消收藏" : "加入收藏夹";
+
+    public static string FormatMs(double ms)
+    {
+        if (ms < 0) ms = 0;
+        var ts = TimeSpan.FromMilliseconds(ms);
+        return ts.TotalHours >= 1
+            ? $"{(int)ts.TotalHours}:{ts.Minutes:D2}:{ts.Seconds:D2}"
+            : $"{ts.Minutes:D2}:{ts.Seconds:D2}";
+    }
+}
+
+public sealed class PlaylistModel
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string Name { get; set; } = "默认歌单";
+    public List<string> SongPaths { get; set; } = new();
+
+    public override string ToString() => Name;
+}
+
+public sealed class HotkeyConfig
+{
+    public string PlayPause { get; set; } = "F9";
+    public string EmergencyStop { get; set; } = "F10";
+    public string PrevSong { get; set; } = "F7";
+    public string NextSong { get; set; } = "F8";
+    public string ToggleFloatingBar { get; set; } = "Ctrl+Alt+H";
+}
+
+public sealed class SavedWindowRect
+{
+    public double Left { get; set; } = double.NaN;
+    public double Top { get; set; } = double.NaN;
+    public double Width { get; set; } = double.NaN;
+    public double Height { get; set; } = double.NaN;
+}
+
+public sealed class AppConfig
+{
+    public bool IsDarkTheme { get; set; } = true;
+    public string SelectedPresetId { get; set; } = "genshin_21";
+    public List<KeyMapPreset> CustomPresets { get; set; } = new();
+    public List<string> LibraryFolders { get; set; } = new();
+    public List<string> ImportedFiles { get; set; } = new();
+    public List<string> ExcludedFiles { get; set; } = new();
+    public List<string> FavoritePaths { get; set; } = new();
+    public List<PlaylistModel> Playlists { get; set; } = new();
+    public string ActivePlaylistId { get; set; } = string.Empty;
+    public RepeatPlayMode RepeatMode { get; set; } = RepeatPlayMode.ListLoop;
+    public double Speed { get; set; } = 1.0;
+    public int CountdownSeconds { get; set; } = 3;
+    public OutOfRangePolicy OutOfRange { get; set; } = OutOfRangePolicy.FoldOctave;
+    public SemitonePolicy Semitone { get; set; } = SemitonePolicy.NearestNatural;
+    public NotePressMode PressMode { get; set; } = NotePressMode.Tap;
+    public int TapDurationMs { get; set; } = 35;
+    public bool SkipDrums { get; set; } = true;
+    public bool OnlyWhenGameFocused { get; set; } = false;
+    public bool AutoSmartTransposeBelowThreshold { get; set; } = false;
+    public int SmartTransposeThresholdPercent { get; set; } = 85;
+    public bool ShowFloatingBar { get; set; } = true;
+    public double FloatingBarOpacity { get; set; } = 0.92;
+    public HotkeyConfig Hotkeys { get; set; } = new();
+    public OnlineLibraryConfig Online { get; set; } = new();
+    public SavedWindowRect MainWindowRect { get; set; } = new();
+    public SavedWindowRect FloatingBarRect { get; set; } = new();
+
+    public static string NormalizePath(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return string.Empty;
+        try { return Path.GetFullPath(path.Trim()); }
+        catch { return path.Trim(); }
+    }
+
+    public bool IsFavorite(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return false;
+        string norm = NormalizePath(path);
+        return FavoritePaths.Any(p => NormalizePath(p).Equals(norm, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public bool AddFavorite(string path)
+    {
+        string norm = NormalizePath(path);
+        if (string.IsNullOrEmpty(norm)) return false;
+        if (IsFavorite(norm)) return false;
+        FavoritePaths.Add(norm);
+        return true;
+    }
+
+    public bool RemoveFavorite(string path)
+    {
+        string norm = NormalizePath(path);
+        if (string.IsNullOrEmpty(norm)) return false;
+        return FavoritePaths.RemoveAll(p => NormalizePath(p).Equals(norm, StringComparison.OrdinalIgnoreCase)) > 0;
+    }
+
+    public bool ToggleFavorite(string path)
+    {
+        if (IsFavorite(path))
+        {
+            RemoveFavorite(path);
+            return false;
+        }
+        AddFavorite(path);
+        return true;
+    }
+
+    public void ExcludeFile(string path)
+    {
+        string norm = NormalizePath(path);
+        if (string.IsNullOrEmpty(norm)) return;
+        if (!ExcludedFiles.Any(p => NormalizePath(p).Equals(norm, StringComparison.OrdinalIgnoreCase)))
+            ExcludedFiles.Add(norm);
+    }
+
+    public void UnexcludeFile(string path)
+    {
+        string norm = NormalizePath(path);
+        if (string.IsNullOrEmpty(norm)) return;
+        ExcludedFiles.RemoveAll(p => NormalizePath(p).Equals(norm, StringComparison.OrdinalIgnoreCase));
+    }
+}
+
+public static class ConfigStore
+{
+    private static readonly JsonSerializerOptions JsonOpts = new()
+    {
+        WriteIndented = true,
+        PropertyNameCaseInsensitive = true
+    };
+
+    public static string DataDirectory
+    {
+        get
+        {
+            string baseDir = AppContext.BaseDirectory;
+            string portable = Path.Combine(baseDir, "Data");
+            try
+            {
+                Directory.CreateDirectory(portable);
+                return portable;
+            }
+            catch
+            {
+                string local = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "SinAutoMidi");
+                Directory.CreateDirectory(local);
+                return local;
+            }
+        }
+    }
+
+    public static string ConfigPath => Path.Combine(DataDirectory, "config.json");
+    public static string SampleMidiDirectory => Path.Combine(DataDirectory, "SampleMidis");
+    public static string OnlineDownloadsDirectory => Path.Combine(DataDirectory, "OnlineDownloads");
+    public static string PdfConvertedDirectory => Path.Combine(OnlineDownloadsDirectory, "PDF转换");
+    public static string ToolsDirectory => Path.Combine(AppContext.BaseDirectory, "Tools");
+
+    public static AppConfig Load()
+    {
+        AppConfig cfg;
+        try
+        {
+            if (File.Exists(ConfigPath))
+            {
+                string json = File.ReadAllText(ConfigPath);
+                cfg = JsonSerializer.Deserialize<AppConfig>(json, JsonOpts) ?? new AppConfig();
+            }
+            else
+            {
+                cfg = new AppConfig();
+            }
+        }
+        catch
+        {
+            cfg = new AppConfig();
+        }
+
+        cfg.Hotkeys ??= new HotkeyConfig();
+        cfg.Online ??= new OnlineLibraryConfig();
+        cfg.Online.GitHubRepos ??= new List<string>();
+        cfg.Online.CustomSources ??= new List<CustomOnlineSource>();
+        if (cfg.Online.CuratedReposVersion < OnlineLibraryConfig.LatestCuratedReposVersion)
+        {
+            foreach (var repo in OnlineLibraryConfig.DefaultCuratedGitHubRepos)
+            {
+                if (!cfg.Online.GitHubRepos.Contains(repo, StringComparer.OrdinalIgnoreCase))
+                    cfg.Online.GitHubRepos.Add(repo);
+            }
+            cfg.Online.CuratedReposVersion = OnlineLibraryConfig.LatestCuratedReposVersion;
+        }
+        cfg.Playlists ??= new List<PlaylistModel>();
+        cfg.CustomPresets ??= new List<KeyMapPreset>();
+        cfg.LibraryFolders ??= new List<string>();
+        cfg.ImportedFiles ??= new List<string>();
+        cfg.ExcludedFiles ??= new List<string>();
+        cfg.FavoritePaths ??= new List<string>();
+        cfg.MainWindowRect ??= new SavedWindowRect();
+        cfg.FloatingBarRect ??= new SavedWindowRect();
+        cfg.SmartTransposeThresholdPercent = Math.Clamp(cfg.SmartTransposeThresholdPercent, 50, 99);
+
+        Directory.CreateDirectory(OnlineDownloadsDirectory);
+        if (!cfg.LibraryFolders.Contains(OnlineDownloadsDirectory, StringComparer.OrdinalIgnoreCase))
+        {
+            cfg.LibraryFolders.Add(OnlineDownloadsDirectory);
+        }
+
+        if (cfg.Playlists.Count == 0)
+        {
+            cfg.Playlists.Add(new PlaylistModel { Name = "默认歌单" });
+        }
+        if (string.IsNullOrEmpty(cfg.ActivePlaylistId) || cfg.Playlists.All(p => p.Id != cfg.ActivePlaylistId))
+        {
+            cfg.ActivePlaylistId = cfg.Playlists[0].Id;
+        }
+
+        // First-time sample MIDIs if user has no folders/files yet (excluding auto-added OnlineDownloads)
+        bool hasUserFolders = cfg.LibraryFolders.Any(f => !f.Equals(OnlineDownloadsDirectory, StringComparison.OrdinalIgnoreCase));
+        if (!hasUserFolders && cfg.ImportedFiles.Count == 0)
+        {
+            var samples = SampleMidiGenerator.EnsureSamples(SampleMidiDirectory);
+            cfg.LibraryFolders.Add(SampleMidiDirectory);
+            foreach (var s in samples)
+            {
+                if (!cfg.Playlists[0].SongPaths.Contains(s, StringComparer.OrdinalIgnoreCase))
+                    cfg.Playlists[0].SongPaths.Add(s);
+            }
+        }
+
+        foreach (var p in cfg.CustomPresets) p.RebuildIndex();
+        return cfg;
+    }
+
+    public static void Save(AppConfig config)
+    {
+        try
+        {
+            string dir = Path.GetDirectoryName(ConfigPath)!;
+            Directory.CreateDirectory(dir);
+            string tmp = ConfigPath + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(config, JsonOpts));
+            File.Move(tmp, ConfigPath, overwrite: true);
+        }
+        catch
+        {
+            // Ignore write race on exit
+        }
+    }
+
+    public static List<string> ScanMidiFiles(
+        IEnumerable<string> folders,
+        IEnumerable<string> explicitFiles,
+        IEnumerable<string>? excludedFiles = null)
+    {
+        var excluded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (excludedFiles != null)
+        {
+            foreach (var ex in excludedFiles)
+            {
+                string norm = AppConfig.NormalizePath(ex);
+                if (!string.IsNullOrEmpty(norm)) excluded.Add(norm);
+            }
+        }
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var result = new List<string>();
+
+        void TryAdd(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return;
+            string ext = Path.GetExtension(path);
+            if (!ext.Equals(".mid", StringComparison.OrdinalIgnoreCase) &&
+                !ext.Equals(".midi", StringComparison.OrdinalIgnoreCase))
+                return;
+            if (!File.Exists(path)) return;
+            string full = Path.GetFullPath(path);
+            if (excluded.Contains(full)) return;
+            if (seen.Add(full)) result.Add(full);
+        }
+
+        foreach (var folder in folders)
+        {
+            if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder)) continue;
+            try
+            {
+                foreach (var f in Directory.EnumerateFiles(folder, "*.mid*", SearchOption.AllDirectories))
+                {
+                    TryAdd(f);
+                }
+            }
+            catch { }
+        }
+
+        foreach (var file in explicitFiles)
+        {
+            TryAdd(file);
+        }
+
+        result.Sort((a, b) => string.Compare(Path.GetFileName(a), Path.GetFileName(b), StringComparison.CurrentCultureIgnoreCase));
+        return result;
+    }
+}
+
+/// <summary>
+/// 防止窗口被还原到已断开副屏或屏幕外坐标，彻底杜绝“窗口在屏外点不开”。
+/// </summary>
+public static class WindowBoundsHelper
+{
+    public static void ApplySafePlacement(Window window, SavedWindowRect saved, double defaultWidth, double defaultHeight, bool centerIfInvalid = true)
+    {
+        double w = !double.IsNaN(saved.Width) && saved.Width >= 240 && saved.Width <= SystemParameters.VirtualScreenWidth
+            ? saved.Width
+            : defaultWidth;
+        double h = !double.IsNaN(saved.Height) && saved.Height >= 54 && saved.Height <= SystemParameters.VirtualScreenHeight
+            ? saved.Height
+            : defaultHeight;
+
+        if (window.ResizeMode != ResizeMode.NoResize)
+        {
+            window.Width = w;
+            window.Height = h;
+        }
+
+        double vx = SystemParameters.VirtualScreenLeft;
+        double vy = SystemParameters.VirtualScreenTop;
+        double vw = SystemParameters.VirtualScreenWidth;
+        double vh = SystemParameters.VirtualScreenHeight;
+
+        bool validPos = !double.IsNaN(saved.Left) && !double.IsNaN(saved.Top)
+            && saved.Left >= vx - 40
+            && saved.Top >= vy - 10
+            && saved.Left + 80 <= vx + vw
+            && saved.Top + 40 <= vy + vh;
+
+        if (validPos)
+        {
+            window.WindowStartupLocation = WindowStartupLocation.Manual;
+            window.Left = saved.Left;
+            window.Top = saved.Top;
+        }
+        else if (centerIfInvalid)
+        {
+            var wa = SystemParameters.WorkArea;
+            window.WindowStartupLocation = WindowStartupLocation.Manual;
+            window.Left = Math.Max(wa.Left, wa.Left + (wa.Width - w) / 2);
+            window.Top = Math.Max(wa.Top, wa.Top + (wa.Height - h) / 2);
+        }
+    }
+
+    public static void EnsureOnScreen(Window window)
+    {
+        double vx = SystemParameters.VirtualScreenLeft;
+        double vy = SystemParameters.VirtualScreenTop;
+        double vw = SystemParameters.VirtualScreenWidth;
+        double vh = SystemParameters.VirtualScreenHeight;
+
+        bool offScreen = double.IsNaN(window.Left) || double.IsNaN(window.Top)
+            || window.Left + 80 > vx + vw || window.Left < vx - 40
+            || window.Top + 40 > vy + vh || window.Top < vy - 10;
+
+        if (offScreen)
+        {
+            var wa = SystemParameters.WorkArea;
+            window.Left = Math.Max(wa.Left, wa.Left + (wa.Width - window.ActualWidth) / 2);
+            window.Top = Math.Max(wa.Top, wa.Top + (wa.Height - window.ActualHeight) / 2);
+        }
+    }
+
+    public static SavedWindowRect Capture(Window window)
+    {
+        var rect = window.WindowState == WindowState.Normal
+            ? new Rect(window.Left, window.Top, window.Width, window.Height)
+            : window.RestoreBounds;
+
+        return new SavedWindowRect
+        {
+            Left = rect.Left,
+            Top = rect.Top,
+            Width = rect.Width,
+            Height = rect.Height
+        };
+    }
+
+    [DllImport("user32.dll")]
+    private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+
+    [DllImport("user32.dll")]
+    private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
+
+    private const int GWL_EXSTYLE = -20;
+    private const int WS_EX_NOACTIVATE = 0x08000000;
+    private const int WS_EX_TOOLWINDOW = 0x00000080;
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+    public static void SetImmersiveDarkTitleBar(IntPtr hwnd, bool isDark)
+    {
+        if (hwnd == IntPtr.Zero) return;
+        int val = isDark ? 1 : 0;
+        _ = DwmSetWindowAttribute(hwnd, 20, ref val, sizeof(int));
+    }
+
+    public static void SetNoActivateToolWindow(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return;
+        int ex = GetWindowLong(hwnd, GWL_EXSTYLE);
+        SetWindowLong(hwnd, GWL_EXSTYLE, ex | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW);
+    }
+}

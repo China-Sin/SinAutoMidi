@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\Core\MidiModels.cs" Link="Core\MidiModels.cs" />
+    <Compile Include="..\..\Core\MidiParser.cs" Link="Core\MidiParser.cs" />
+    <Compile Include="..\..\Core\MidiWriter.cs" Link="Core\MidiWriter.cs" />
+    <Compile Include="..\..\Core\MusicXmlToMidiConverter.cs" Link="Core\MusicXmlToMidiConverter.cs" />
+    <Compile Include="..\..\Core\KeyMapPreset.cs" Link="Core\KeyMapPreset.cs" />
+    <Compile Include="..\..\Core\SampleMidiGenerator.cs" Link="Core\SampleMidiGenerator.cs" />
+    <Compile Include="..\..\Services\CredentialVault.cs" Link="Services\CredentialVault.cs" />
+    <Compile Include="..\..\Services\OnlineLibraryService.cs" Link="Services\OnlineLibraryService.cs" />
+    <Compile Include="..\..\Services\PdfSheetConverterService.cs" Link="Services\PdfSheetConverterService.cs" />
+    <Compile Include="..\..\Services\AppConfig.cs" Link="Services\AppConfig.cs" />
+    <Compile Include="..\..\Services\Win32Clipboard.cs" Link="Services\Win32Clipboard.cs" />
+  </ItemGroup>
+
+</Project>
