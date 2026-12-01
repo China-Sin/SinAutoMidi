@@ -48,7 +48,6 @@ public partial class MainWindow : Window
     private readonly FloatingBarWindow _floatingBar = new();
     private readonly OnlineLibraryService _onlineService;
     private readonly WebDavSyncService _webDavService = new();
-    private readonly BrowserDownloadsWatcher _downloadsWatcher;
     private readonly LibraryFolderWatcher _libraryWatcher = new();
     private readonly Random _rng = new();
 
@@ -67,6 +66,7 @@ public partial class MainWindow : Window
 
     private MidiSongData? _currentSong;
     private KeyMapPreset _currentPreset;
+    private double _currentSpeed = 1.0;
     private int _transposeSemitones;
     private int _octaveShift;
     private bool _lastTransposeWasAuto;
@@ -84,7 +84,6 @@ public partial class MainWindow : Window
     {
         _config = config;
         _onlineService = new OnlineLibraryService(_config.Online, ConfigStore.OnlineDownloadsDirectory, ConfigStore.DataDirectory);
-        _downloadsWatcher = new BrowserDownloadsWatcher(ConfigStore.OnlineDownloadsDirectory);
         InitializeComponent();
 
         WindowBoundsHelper.ApplySafePlacement(this, _config.MainWindowRect, 1180, 660, centerIfInvalid: true);
@@ -108,7 +107,6 @@ public partial class MainWindow : Window
         InitOnlineSources();
         WireEngineEvents();
         WireFloatingBarEvents();
-        WireDownloadsWatcher();
         WireLibraryWatcher();
         RefreshLibrary();
         UpdateAdminBadge();
@@ -176,7 +174,6 @@ public partial class MainWindow : Window
         _autoUploadCts?.Cancel();
         _autoUploadCts?.Dispose();
         _libraryWatcher.Dispose();
-        _downloadsWatcher.Dispose();
         _webDavService.Dispose();
         _onlineService.Dispose();
         _engine.Dispose();
@@ -221,7 +218,6 @@ public partial class MainWindow : Window
     private void InitControlsFromConfig()
     {
         BtnThemeToggle.Content = _config.IsDarkTheme ? "浅色" : "深色";
-        ChkAddPageWatcher.IsChecked = _config.Online.WatchBrowserDownloads;
         UpdateRepeatButtonText();
     }
 
@@ -400,8 +396,8 @@ public partial class MainWindow : Window
 
         bool prevInit = _isInitializing;
         _isInitializing = true;
-        if (SldQuickSpeed != null) SldQuickSpeed.Value = Math.Clamp(_config.Speed, 0.5, 2.0);
-        if (TxtQuickSpeedVal != null) TxtQuickSpeedVal.Text = $"{_config.Speed:0.00}x";
+        if (SldQuickSpeed != null) SldQuickSpeed.Value = Math.Clamp(_currentSpeed, 0.5, 2.0);
+        if (TxtQuickSpeedVal != null) TxtQuickSpeedVal.Text = $"{_currentSpeed:0.00}x";
         if (TxtQuickTransposeVal != null) TxtQuickTransposeVal.Text = transText;
         if (TxtQuickOctaveVal != null) TxtQuickOctaveVal.Text = octText;
         _isInitializing = prevInit;
@@ -410,14 +406,22 @@ public partial class MainWindow : Window
             $"倒计时 {_config.CountdownSeconds}s · 按键：{pressText} · 超音域：{rangeText}{autoText}";
     }
 
+    private void SaveCurrentSongProfile()
+    {
+        if (_currentSong == null || string.IsNullOrWhiteSpace(_currentSong.FilePath)) return;
+        _config.SetSongProfile(_currentSong.FilePath, _currentSpeed, _transposeSemitones, _octaveShift);
+        ConfigStore.Save(_config);
+        ScheduleAutoUploadFavorites();
+    }
+
     private void SldQuickSpeed_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (_isInitializing) return;
-        _config.Speed = Math.Round(SldQuickSpeed.Value, 2);
-        if (TxtQuickSpeedVal != null) TxtQuickSpeedVal.Text = $"{_config.Speed:0.00}x";
+        _currentSpeed = Math.Round(SldQuickSpeed.Value, 2);
+        if (TxtQuickSpeedVal != null) TxtQuickSpeedVal.Text = $"{_currentSpeed:0.00}x";
         ApplyLiveTransposeIfPlaying();
         SyncFloatingBarSongInfo();
-        ConfigStore.Save(_config);
+        SaveCurrentSongProfile();
     }
 
     private void BtnQuickTransposeDown_Click(object sender, RoutedEventArgs e) => AdjustQuickTranspose(-1);
@@ -434,6 +438,7 @@ public partial class MainWindow : Window
         ApplyLiveTransposeIfPlaying();
         UpdateSongMetaText();
         UpdateParamsSummary();
+        SaveCurrentSongProfile();
     }
 
     private void AdjustQuickOctave(int delta)
@@ -445,6 +450,7 @@ public partial class MainWindow : Window
         ApplyLiveTransposeIfPlaying();
         UpdateSongMetaText();
         UpdateParamsSummary();
+        SaveCurrentSongProfile();
     }
 
     private void UpdateQueueIndicator()
@@ -989,6 +995,15 @@ public partial class MainWindow : Window
             if (res.Success)
             {
                 RefreshLibrary();
+                if (_currentSong != null && _config.TryGetSongProfile(_currentSong.FilePath, out var syncedProf))
+                {
+                    _currentSpeed = syncedProf.Speed;
+                    _transposeSemitones = syncedProf.TransposeSemitones;
+                    _octaveShift = syncedProf.OctaveShift;
+                    UpdateSongMetaText();
+                    UpdateParamsSummary();
+                    SyncFloatingBarSongInfo();
+                }
                 SetStatus(res.Message, StatusLevel.Success);
             }
             else if (!isSilentStartup)
@@ -1025,14 +1040,25 @@ public partial class MainWindow : Window
             foreach (var tr in song.Tracks) _currentTracks.Add(tr);
             TxtTracksEmpty.Visibility = _currentTracks.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
-            _transposeSemitones = 0;
-            _octaveShift = 0;
-            _lastTransposeWasAuto = false;
+            if (_config.TryGetSongProfile(filePath, out var savedProfile))
+            {
+                _currentSpeed = savedProfile.Speed;
+                _transposeSemitones = savedProfile.TransposeSemitones;
+                _octaveShift = savedProfile.OctaveShift;
+                _lastTransposeWasAuto = false;
+            }
+            else
+            {
+                _currentSpeed = 1.0;
+                _transposeSemitones = 0;
+                _octaveShift = 0;
+                _lastTransposeWasAuto = false;
 
-            if (autoSmartTranspose)
-                RunSmartTranspose(silent: true, isAuto: true);
-            else if (_config.AutoSmartTransposeBelowThreshold)
-                TryAutoSmartTransposeIfBelowThreshold(silent: false);
+                if (autoSmartTranspose)
+                    RunSmartTranspose(silent: true, isAuto: true);
+                else if (_config.AutoSmartTransposeBelowThreshold)
+                    TryAutoSmartTransposeIfBelowThreshold(silent: false);
+            }
 
             TxtCurrentTitle.Text = _config.GetDisplayTitle(song.FilePath, song.Title);
             UpdateSongMetaText();
@@ -1189,15 +1215,13 @@ public partial class MainWindow : Window
             "genshin_21" => "原神 21键",
             "naraka_21" => "永劫 古筝(21键)",
             "naraka_guzheng_master_36" => "永劫 古筝大师(36键)",
-            "naraka_36_shift" => "永劫 36键(Shift)",
-            "naraka_36_ctrl" => "永劫 36键(Ctrl)",
             "universal_36_keys" => "通用 36键",
             _ => _currentPreset.Name.Length > 12 ? _currentPreset.Name[..12] + "…" : _currentPreset.Name
         };
         string displayTitle = _currentSong == null
             ? "未选择曲谱"
             : _config.GetDisplayTitle(_currentSong.FilePath, _currentSong.Title);
-        _floatingBar.UpdateSong(displayTitle, shortPreset, _config.Speed);
+        _floatingBar.UpdateSong(displayTitle, shortPreset, _currentSpeed);
     }
 
     private PlaybackOptions BuildPlaybackOptions()
@@ -1205,7 +1229,7 @@ public partial class MainWindow : Window
         var enabledTracks = _currentTracks.Where(t => t.IsEnabled).Select(t => t.Index).ToHashSet();
         return new PlaybackOptions
         {
-            Speed = _config.Speed,
+            Speed = _currentSpeed,
             TransposeSemitones = _transposeSemitones,
             OctaveShift = _octaveShift,
             CountdownSeconds = _config.CountdownSeconds,
@@ -1421,7 +1445,11 @@ public partial class MainWindow : Window
         }
     }
 
-    private void BtnQuickSmartTranspose_Click(object sender, RoutedEventArgs e) => RunSmartTranspose(silent: false, isAuto: false);
+    private void BtnQuickSmartTranspose_Click(object sender, RoutedEventArgs e)
+    {
+        RunSmartTranspose(silent: false, isAuto: false);
+        SaveCurrentSongProfile();
+    }
 
     private void BtnResetTranspose_Click(object sender, RoutedEventArgs e)
     {
@@ -1431,6 +1459,7 @@ public partial class MainWindow : Window
         ApplyLiveTransposeIfPlaying();
         UpdateSongMetaText();
         UpdateParamsSummary();
+        SaveCurrentSongProfile();
         SetStatus("已还原为原调（移调 0 · 八度 0）", StatusLevel.Info);
     }
 
@@ -1548,17 +1577,6 @@ public partial class MainWindow : Window
 
         if (firstPdfToConvert != null)
             OpenPdfImportDialog(firstPdfToConvert);
-    }
-
-    private void ChkAddPageWatcher_Changed(object sender, RoutedEventArgs e)
-    {
-        if (_isInitializing) return;
-        _config.Online.WatchBrowserDownloads = ChkAddPageWatcher.IsChecked == true;
-        _downloadsWatcher.SetEnabled(_config.Online.WatchBrowserDownloads);
-        ConfigStore.Save(_config);
-        SetStatus(_config.Online.WatchBrowserDownloads
-            ? "已开启「浏览器下载自动入库」"
-            : "已关闭「浏览器下载自动入库」");
     }
 
     private void Window_DragOver(object sender, DragEventArgs e)
@@ -2098,6 +2116,7 @@ public partial class MainWindow : Window
             knownPaths,
             _currentSong,
             _currentPreset,
+            _currentSpeed,
             _transposeSemitones,
             _octaveShift,
             enabledTracks,
@@ -2110,24 +2129,25 @@ public partial class MainWindow : Window
         if (dlg.WebDavSyncedLibrary)
         {
             RefreshLibrary();
+            if (_currentSong != null && _config.TryGetSongProfile(_currentSong.FilePath, out var syncedProf))
+            {
+                _currentSpeed = syncedProf.Speed;
+                _transposeSemitones = syncedProf.TransposeSemitones;
+                _octaveShift = syncedProf.OctaveShift;
+                UpdateSongMetaText();
+                UpdateParamsSummary();
+                SyncFloatingBarSongInfo();
+            }
         }
         if (dlg.OnlineSourcesChanged)
         {
             InitOnlineSources();
-            _downloadsWatcher.SetEnabled(_config.Online.WatchBrowserDownloads);
-            _isInitializing = true;
-            ChkAddPageWatcher.IsChecked = _config.Online.WatchBrowserDownloads;
-            _isInitializing = false;
             if (PanelOnlineLibrary.Visibility == Visibility.Visible)
                 await PerformOnlineSearchAsync(forceRefresh: true);
         }
 
         if (res == true)
         {
-            _config.Speed = dlg.ResultSpeed;
-            _transposeSemitones = dlg.ResultTranspose;
-            _octaveShift = dlg.ResultOctaveShift;
-            if (dlg.UserModifiedTransposeInDialog) _lastTransposeWasAuto = false;
             _config.CountdownSeconds = dlg.ResultCountdownSeconds;
             _config.PressMode = dlg.ResultPressMode;
             _config.OutOfRange = dlg.ResultOutOfRange;
@@ -2140,7 +2160,7 @@ public partial class MainWindow : Window
             _floatingBar.SetBaseOpacity(_config.FloatingBarOpacity);
             _config.Hotkeys = dlg.ResultHotkeys;
 
-            if (_config.AutoSmartTransposeBelowThreshold && !dlg.UserModifiedTransposeInDialog && _currentSong != null)
+            if (_config.AutoSmartTransposeBelowThreshold && _currentSong != null && !_config.TryGetSongProfile(_currentSong.FilePath, out _))
                 TryAutoSmartTransposeIfBelowThreshold(silent: true);
 
             ApplyHotkeys();
@@ -2227,18 +2247,6 @@ public partial class MainWindow : Window
         CmbOnlineSource.ItemsSource = opts;
         CmbOnlineSource.SelectedItem = opts.FirstOrDefault(o => o.Id == prevId) ?? opts[0];
         _isInitializing = prevInit;
-    }
-
-    private void WireDownloadsWatcher()
-    {
-        _downloadsWatcher.MidiFileImported += importedPath => Dispatcher.BeginInvoke(() =>
-        {
-            _config.UnexcludeFile(importedPath);
-            ConfigStore.Save(_config);
-            RefreshLibrary();
-            SetStatus($"已自动捕获浏览器下载的 MIDI 并入库：{Path.GetFileNameWithoutExtension(importedPath)}", StatusLevel.Success);
-        });
-        _downloadsWatcher.SetEnabled(_config.Online.WatchBrowserDownloads);
     }
 
     private async void CmbOnlineSource_SelectionChanged(object sender, SelectionChangedEventArgs e)

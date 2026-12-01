@@ -217,18 +217,6 @@ public sealed class KeyMapPreset
                 "永劫无间古筝大师 36 键全半音独立按键（无需 Shift/Ctrl：Z-M , . / + S D G H J L ; + Q-P [ + 2 3 4 6 7 9 0 -）",
                 ["NarakaBladepoint"]),
 
-            Build36KeyShiftPreset(
-                "naraka_36_shift",
-                "永劫无间 (36键组合键 · Shift升半音)",
-                "36键全半音组合布局：自然音 Q-U / A-J / Z-M，升半音(#)使用 Shift+对应键",
-                ["NarakaBladepoint"]),
-
-            Build36KeyCtrlFlatPreset(
-                "naraka_36_ctrl",
-                "永劫无间 (36键组合键 · Ctrl降半音)",
-                "36键全半音组合布局：自然音 Q-U / A-J / Z-M，降半音(b)使用 Ctrl+对应键",
-                ["NarakaBladepoint"]),
-
             Build36KeyIndependentPreset(
                 "universal_36_keys",
                 "通用 36键独立按键 (可自定义)",

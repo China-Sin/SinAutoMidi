@@ -51,6 +51,13 @@ public sealed class HotkeyConfig
     public string ToggleFloatingBar { get; set; } = "Ctrl+Alt+H";
 }
 
+public sealed class SongPlaybackProfile
+{
+    public double Speed { get; set; } = 1.0;
+    public int TransposeSemitones { get; set; } = 0;
+    public int OctaveShift { get; set; } = 0;
+}
+
 public sealed class SavedWindowRect
 {
     public double Left { get; set; } = double.NaN;
@@ -86,6 +93,7 @@ public sealed class AppConfig
     public List<string> ExcludedFiles { get; set; } = new();
     public List<string> FavoritePaths { get; set; } = new();
     public Dictionary<string, string> CustomSongNames { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, SongPlaybackProfile> SongProfiles { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public List<PlaylistModel> Playlists { get; set; } = new();
     public string ActivePlaylistId { get; set; } = string.Empty;
     public RepeatPlayMode RepeatMode { get; set; } = RepeatPlayMode.ListLoop;
@@ -230,6 +238,63 @@ public sealed class AppConfig
         }
     }
 
+    public bool TryGetSongProfile(string? filePath, out SongPlaybackProfile profile)
+    {
+        profile = new SongPlaybackProfile();
+        if (string.IsNullOrWhiteSpace(filePath) || SongProfiles == null) return false;
+        string norm = NormalizePath(filePath);
+        if (SongProfiles.TryGetValue(norm, out var found) && found != null)
+        {
+            profile = new SongPlaybackProfile
+            {
+                Speed = Math.Round(Math.Clamp(found.Speed, 0.5, 2.0), 2),
+                TransposeSemitones = Math.Clamp(found.TransposeSemitones, -12, 12),
+                OctaveShift = Math.Clamp(found.OctaveShift, -2, 2)
+            };
+            return true;
+        }
+        foreach (var kv in SongProfiles)
+        {
+            if (NormalizePath(kv.Key).Equals(norm, StringComparison.OrdinalIgnoreCase) && kv.Value != null)
+            {
+                profile = new SongPlaybackProfile
+                {
+                    Speed = Math.Round(Math.Clamp(kv.Value.Speed, 0.5, 2.0), 2),
+                    TransposeSemitones = Math.Clamp(kv.Value.TransposeSemitones, -12, 12),
+                    OctaveShift = Math.Clamp(kv.Value.OctaveShift, -2, 2)
+                };
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public void SetSongProfile(string? filePath, double speed, int transposeSemitones, int octaveShift)
+    {
+        if (string.IsNullOrWhiteSpace(filePath)) return;
+        SongProfiles ??= new Dictionary<string, SongPlaybackProfile>(StringComparer.OrdinalIgnoreCase);
+        string norm = NormalizePath(filePath);
+
+        var existingKeys = SongProfiles.Keys
+            .Where(k => NormalizePath(k).Equals(norm, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        foreach (var k in existingKeys) SongProfiles.Remove(k);
+
+        double clampedSpeed = Math.Round(Math.Clamp(speed, 0.5, 2.0), 2);
+        int clampedTrans = Math.Clamp(transposeSemitones, -12, 12);
+        int clampedOct = Math.Clamp(octaveShift, -2, 2);
+
+        if (Math.Abs(clampedSpeed - 1.0) < 0.001 && clampedTrans == 0 && clampedOct == 0)
+            return;
+
+        SongProfiles[norm] = new SongPlaybackProfile
+        {
+            Speed = clampedSpeed,
+            TransposeSemitones = clampedTrans,
+            OctaveShift = clampedOct
+        };
+    }
+
     /// <summary>
     /// 清理所有已被外部删除的本地文件与失效目录引用，返回是否有变动。
     /// </summary>
@@ -252,6 +317,16 @@ public sealed class AppConfig
             foreach (var k in deadNameKeys)
             {
                 CustomSongNames.Remove(k);
+                changed = true;
+            }
+        }
+
+        if (SongProfiles != null && SongProfiles.Count > 0)
+        {
+            var deadProfileKeys = SongProfiles.Keys.Where(p => string.IsNullOrWhiteSpace(p) || !File.Exists(p)).ToList();
+            foreach (var k in deadProfileKeys)
+            {
+                SongProfiles.Remove(k);
                 changed = true;
             }
         }
@@ -360,6 +435,9 @@ public static class ConfigStore
         cfg.CustomSongNames = cfg.CustomSongNames == null
             ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             : new Dictionary<string, string>(cfg.CustomSongNames, StringComparer.OrdinalIgnoreCase);
+        cfg.SongProfiles = cfg.SongProfiles == null
+            ? new Dictionary<string, SongPlaybackProfile>(StringComparer.OrdinalIgnoreCase)
+            : new Dictionary<string, SongPlaybackProfile>(cfg.SongProfiles, StringComparer.OrdinalIgnoreCase);
         cfg.MainWindowRect ??= new SavedWindowRect();
         cfg.FloatingBarRect ??= new SavedWindowRect();
         cfg.SmartTransposeThresholdPercent = Math.Clamp(cfg.SmartTransposeThresholdPercent, 50, 99);

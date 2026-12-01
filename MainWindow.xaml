@@ -451,10 +451,6 @@
                                             VerticalAlignment="Center" Margin="12,0,0,0" Click="BtnImportPdf_Click"/>
                                 </Grid>
                             </Border>
-
-                            <CheckBox x:Name="ChkAddPageWatcher"
-                                      Content="开启「浏览器下载自动入库」（Chrome / Edge 下载 .mid 自动导入）"
-                                      Margin="2,0,0,12" Checked="ChkAddPageWatcher_Changed" Unchecked="ChkAddPageWatcher_Changed"/>
                         </StackPanel>
 
                         <!-- Watched Folders List -->

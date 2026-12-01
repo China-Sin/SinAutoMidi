@@ -14,6 +14,9 @@ public sealed class WebDavFavoriteEntry
     public string FileName { get; set; } = string.Empty;
     public string RemoteFileName { get; set; } = string.Empty;
     public string Title { get; set; } = string.Empty;
+    public double Speed { get; set; } = 1.0;
+    public int TransposeSemitones { get; set; } = 0;
+    public int OctaveShift { get; set; } = 0;
     public string UpdatedUtc { get; set; } = string.Empty;
 }
 
@@ -26,10 +29,11 @@ public sealed class WebDavPlaylistEntry
 
 public sealed class WebDavSyncManifest
 {
-    public int Version { get; set; } = 1;
+    public int Version { get; set; } = 2;
     public string UpdatedUtc { get; set; } = string.Empty;
     public List<WebDavFavoriteEntry> Favorites { get; set; } = new();
     public List<WebDavPlaylistEntry> Playlists { get; set; } = new();
+    public Dictionary<string, SongPlaybackProfile> SongProfiles { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
 public sealed class WebDavSyncResult
@@ -152,12 +156,16 @@ public sealed class WebDavSyncService : IDisposable
                     }
                 }
 
+                config.TryGetSongProfile(localPath, out var prof);
                 return new WebDavFavoriteEntry
                 {
                     Sha256 = hash,
                     FileName = fileName,
                     RemoteFileName = remoteFileName,
                     Title = config.GetDisplayTitle(localPath, Path.GetFileNameWithoutExtension(fileName)),
+                    Speed = prof.Speed,
+                    TransposeSemitones = prof.TransposeSemitones,
+                    OctaveShift = prof.OctaveShift,
                     UpdatedUtc = DateTime.UtcNow.ToString("O")
                 };
             }
@@ -182,6 +190,28 @@ public sealed class WebDavSyncService : IDisposable
                         plEntry.SongSha256List.Add(hash);
                 }
                 manifest.Playlists.Add(plEntry);
+            }
+
+            // Also include all per-song playback profiles (speed / transpose / octave) keyed by SHA-256
+            if (config.SongProfiles != null)
+            {
+                foreach (var kv in config.SongProfiles)
+                {
+                    if (string.IsNullOrWhiteSpace(kv.Key) || !File.Exists(kv.Key) || kv.Value == null) continue;
+                    try
+                    {
+                        string norm = AppConfig.NormalizePath(kv.Key);
+                        if (!pathToHash.TryGetValue(norm, out var sha))
+                            sha = ComputeSha256(norm);
+                        manifest.SongProfiles[sha] = new SongPlaybackProfile
+                        {
+                            Speed = kv.Value.Speed,
+                            TransposeSemitones = kv.Value.TransposeSemitones,
+                            OctaveShift = kv.Value.OctaveShift
+                        };
+                    }
+                    catch { }
+                }
             }
 
             string manifestJson = JsonSerializer.Serialize(manifest, JsonOpts);
@@ -273,6 +303,26 @@ public sealed class WebDavSyncService : IDisposable
                             config.GetDisplayTitle(localPath, defaultStem).Equals(defaultStem, StringComparison.OrdinalIgnoreCase))
                         {
                             config.SetCustomSongName(localPath, entry.Title);
+                        }
+                        if (!config.TryGetSongProfile(localPath, out _))
+                        {
+                            double spd = entry.Speed > 0 ? entry.Speed : 1.0;
+                            if (Math.Abs(spd - 1.0) >= 0.001 || entry.TransposeSemitones != 0 || entry.OctaveShift != 0)
+                                config.SetSongProfile(localPath, spd, entry.TransposeSemitones, entry.OctaveShift);
+                        }
+                    }
+                }
+
+                // Merge remote per-song playback profiles by SHA-256
+                if (remoteManifest.SongProfiles != null)
+                {
+                    foreach (var kv in remoteManifest.SongProfiles)
+                    {
+                        if (kv.Value == null) continue;
+                        if (hashToLocalPath.TryGetValue(kv.Key, out var lp) && File.Exists(lp) && !config.TryGetSongProfile(lp, out _))
+                        {
+                            double spd = kv.Value.Speed > 0 ? kv.Value.Speed : 1.0;
+                            config.SetSongProfile(lp, spd, kv.Value.TransposeSemitones, kv.Value.OctaveShift);
                         }
                     }
                 }

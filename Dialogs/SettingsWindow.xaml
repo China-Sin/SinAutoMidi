@@ -21,42 +21,11 @@
             <Button x:Name="BtnTabWebDav" Content="云同步 (WebDAV)" Style="{StaticResource GhostButton}" Click="BtnTabWebDav_Click"/>
         </StackPanel>
 
-        <!-- TAB 1: Playback Parameters -->
+        <!-- TAB 1: Playback Parameters (Global only; per-song speed/transpose/octave live on main panel) -->
         <Border x:Name="PanelPlayback" Grid.Row="1" Style="{StaticResource CardBorder}">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <StackPanel>
-                    <TextBlock Text="演奏速度与移调" FontWeight="SemiBold" Margin="0,0,0,10"/>
-
-                    <!-- Speed -->
-                    <Grid Margin="0,0,0,10">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="78"/>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="52"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Text="演奏倍速" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"/>
-                        <Slider x:Name="SldSpeed" Grid.Column="1" Minimum="0.5" Maximum="2.0" Value="1.0"
-                                TickFrequency="0.05" IsSnapToTickEnabled="True" VerticalAlignment="Center"
-                                ValueChanged="SldSpeed_ValueChanged"/>
-                        <TextBlock x:Name="TxtSpeedVal" Grid.Column="2" Text="1.00x" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                    </Grid>
-
-                    <!-- Transpose + Smart button -->
-                    <Grid Margin="0,0,0,10">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="78"/>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="42"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Text="升降移调" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"/>
-                        <Slider x:Name="SldTranspose" Grid.Column="1" Minimum="-12" Maximum="12" Value="0"
-                                TickFrequency="1" IsSnapToTickEnabled="True" VerticalAlignment="Center"
-                                ValueChanged="SldTranspose_ValueChanged"/>
-                        <TextBlock x:Name="TxtTransposeVal" Grid.Column="2" Text="0" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        <Button x:Name="BtnSmartTranspose" Grid.Column="3" Content="⚡ 智能移调" Style="{StaticResource PrimaryButton}"
-                                Padding="11,4" FontSize="12" Click="BtnSmartTranspose_Click"/>
-                    </Grid>
+                    <TextBlock Text="智能移调策略" FontWeight="SemiBold" Margin="0,0,0,10"/>
 
                     <!-- Hit Rate Threshold + Auto Smart Transpose -->
                     <Grid Margin="0,0,0,8">
@@ -82,26 +51,14 @@
                     <Border Height="1" Background="{DynamicResource BorderBrushSubtle}" Margin="0,2,0,12"/>
                     <TextBlock Text="音域与按键行为" FontWeight="SemiBold" Margin="0,0,0,10"/>
 
-                    <!-- Octave + Countdown -->
+                    <!-- Countdown -->
                     <Grid Margin="0,0,0,10">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="78"/>
                             <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="16"/>
-                            <ColumnDefinition Width="78"/>
-                            <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="八度偏移" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"/>
-                        <ComboBox x:Name="CmbOctave" Grid.Column="1" SelectionChanged="Option_Changed">
-                            <ComboBoxItem Content="-2 八度" Tag="-2"/>
-                            <ComboBoxItem Content="-1 八度" Tag="-1"/>
-                            <ComboBoxItem Content="0 (默认)" Tag="0" IsSelected="True"/>
-                            <ComboBoxItem Content="+1 八度" Tag="1"/>
-                            <ComboBoxItem Content="+2 八度" Tag="2"/>
-                        </ComboBox>
-
-                        <TextBlock Grid.Column="3" Text="开弹倒计时" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"/>
-                        <ComboBox x:Name="CmbCountdown" Grid.Column="4" SelectionChanged="Option_Changed">
+                        <TextBlock Text="开弹倒计时" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        <ComboBox x:Name="CmbCountdown" Grid.Column="1" SelectionChanged="Option_Changed">
                             <ComboBoxItem Content="0 秒 (立即)" Tag="0"/>
                             <ComboBoxItem Content="2 秒" Tag="2"/>
                             <ComboBoxItem Content="3 秒 (推荐)" Tag="3" IsSelected="True"/>
@@ -239,13 +196,6 @@
                                 Margin="10,0,0,0" Click="BtnManageOnlineAccounts_Click"/>
                     </Grid>
                 </Border>
-
-                <TextBlock Text="浏览器下载监听" FontWeight="SemiBold" Margin="0,4,0,8"/>
-                <CheckBox x:Name="ChkWatchBrowserDownloads"
-                          Content="开启「浏览器下载自动入库」（自动捕获 Chrome / Edge 下载的 .mid 文件）"
-                          Margin="0,0,0,8"/>
-                <TextBlock Text="开启后，在浏览器或 B 站下载的 .mid 文件会自动复制到本地曲库目录，无需手动导入。"
-                           FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
             </StackPanel>
         </Border>
 

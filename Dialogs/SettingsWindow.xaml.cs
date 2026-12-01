@@ -16,12 +16,12 @@ public partial class SettingsWindow : Window
     private readonly MidiSongData? _currentSong;
     private readonly KeyMapPreset _currentPreset;
     private readonly HashSet<int>? _enabledTrackIndices;
+    private readonly int _currentTranspose;
+    private readonly int _currentOctaveShift;
+    private readonly double _currentSpeed;
     private bool _isInitializing = true;
     private int _activeTab; // 0 = Playback, 1 = Hotkeys, 2 = Online Sources, 3 = WebDAV
 
-    public double ResultSpeed { get; private set; }
-    public int ResultTranspose { get; private set; }
-    public int ResultOctaveShift { get; private set; }
     public int ResultCountdownSeconds { get; private set; }
     public NotePressMode ResultPressMode { get; private set; }
     public OutOfRangePolicy ResultOutOfRange { get; private set; }
@@ -31,7 +31,6 @@ public partial class SettingsWindow : Window
     public bool ResultAutoSmartTransposeBelowThreshold { get; private set; }
     public int ResultSmartTransposeThresholdPercent { get; private set; }
     public double ResultFloatingBarOpacity { get; private set; } = 0.92;
-    public bool UserModifiedTransposeInDialog { get; private set; }
     public HotkeyConfig ResultHotkeys { get; private set; } = new();
     public bool OnlineSourcesChanged { get; private set; }
     public bool WebDavSyncedLibrary { get; private set; }
@@ -43,6 +42,7 @@ public partial class SettingsWindow : Window
         IReadOnlyList<string> knownLocalPaths,
         MidiSongData? currentSong,
         KeyMapPreset currentPreset,
+        double currentSpeed,
         int currentTranspose,
         int currentOctaveShift,
         HashSet<int>? enabledTrackIndices,
@@ -55,6 +55,9 @@ public partial class SettingsWindow : Window
         _knownLocalPaths = knownLocalPaths;
         _currentSong = currentSong;
         _currentPreset = currentPreset;
+        _currentSpeed = currentSpeed;
+        _currentTranspose = currentTranspose;
+        _currentOctaveShift = currentOctaveShift;
         _enabledTrackIndices = enabledTrackIndices;
 
         SourceInitialized += (_, _) =>
@@ -62,14 +65,7 @@ public partial class SettingsWindow : Window
             WindowBoundsHelper.SetImmersiveDarkTitleBar(new WindowInteropHelper(this).Handle, _config.IsDarkTheme);
         };
 
-        // Load playback settings
-        SldSpeed.Value = Math.Clamp(_config.Speed, 0.5, 2.0);
-        TxtSpeedVal.Text = $"{SldSpeed.Value:0.00}x";
-
-        SldTranspose.Value = Math.Clamp(currentTranspose, -12, 12);
-        TxtTransposeVal.Text = ((int)Math.Round(SldTranspose.Value)).ToString("+#;-#;0");
-
-        SelectComboByTag(CmbOctave, Math.Clamp(currentOctaveShift, -2, 2).ToString(), 2);
+        // Load global playback settings
         SelectComboByTag(CmbCountdown, _config.CountdownSeconds.ToString(), 2);
         SelectComboByTag(CmbPressMode, ((int)_config.PressMode).ToString(), 0);
         SelectComboByTag(CmbOutOfRange, ((int)_config.OutOfRange).ToString(), 0);
@@ -86,13 +82,10 @@ public partial class SettingsWindow : Window
         SldFloatingOpacity.Value = Math.Clamp(_config.FloatingBarOpacity, 0.25, 1.0);
         TxtFloatingOpacityVal.Text = $"{(int)Math.Round(SldFloatingOpacity.Value * 100)}%";
 
-        BtnSmartTranspose.IsEnabled = _currentSong != null;
-
         // Load hotkeys
         LoadHotkeysToBoxes(_config.Hotkeys);
 
-        // Load Online sources summary & watcher toggle
-        ChkWatchBrowserDownloads.IsChecked = _config.Online.WatchBrowserDownloads;
+        // Load Online sources summary
         RefreshOnlineSummary();
 
         // Load WebDAV settings
@@ -148,7 +141,6 @@ public partial class SettingsWindow : Window
         if (dlg.Changed)
         {
             OnlineSourcesChanged = true;
-            ChkWatchBrowserDownloads.IsChecked = _config.Online.WatchBrowserDownloads;
             RefreshOnlineSummary();
         }
     }
@@ -238,26 +230,10 @@ public partial class SettingsWindow : Window
         }
     }
 
-    private void SldSpeed_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
-    {
-        if (TxtSpeedVal != null) TxtSpeedVal.Text = $"{SldSpeed.Value:0.00}x";
-    }
-
     private void SldFloatingOpacity_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (TxtFloatingOpacityVal != null)
             TxtFloatingOpacityVal.Text = $"{(int)Math.Round(SldFloatingOpacity.Value * 100)}%";
-    }
-
-    private void SldTranspose_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
-    {
-        if (TxtTransposeVal != null)
-            TxtTransposeVal.Text = ((int)Math.Round(SldTranspose.Value)).ToString("+#;-#;0");
-        if (!_isInitializing)
-        {
-            UserModifiedTransposeInDialog = true;
-            UpdateHitRateHint();
-        }
     }
 
     private void SldHitRateThreshold_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -279,38 +255,17 @@ public partial class SettingsWindow : Window
     {
         if (!_isInitializing)
         {
-            if (sender == CmbOctave) UserModifiedTransposeInDialog = true;
             UpdateHitRateHint();
         }
-    }
-
-    private void BtnSmartTranspose_Click(object sender, RoutedEventArgs e)
-    {
-        if (_currentSong == null) return;
-        var opts = BuildPreviewOptions();
-        var best = PitchMapper.FindBestTranspose(_currentSong, _currentPreset, opts);
-
-        _isInitializing = true;
-        SldTranspose.Value = Math.Clamp(best.TransposeSemitones, -12, 12);
-        TxtTransposeVal.Text = best.TransposeSemitones.ToString("+#;-#;0");
-        SelectComboByTag(CmbOctave, Math.Clamp(best.OctaveShift, -2, 2).ToString(), 2);
-        _isInitializing = false;
-        UserModifiedTransposeInDialog = true;
-
-        var eval = PitchMapper.EvaluateHitRate(_currentSong, _currentPreset, BuildPreviewOptions());
-        string detail = eval.FoldedHits > 0
-            ? $"（原音域 {eval.InRangeHitPercent:0.0}% + 八度折返精确命中）"
-            : string.Empty;
-        TxtParamHint.Text = $"智能移调完成：推荐移调 {best.TransposeSemitones:+#;-#;0} 半音、八度 {best.OctaveShift:+#;-#;0}，精确命中率 {eval.ExactHitPercent:0.0}%{detail}（点击“保存并应用”后生效）";
     }
 
     private PlaybackOptions BuildPreviewOptions()
     {
         return new PlaybackOptions
         {
-            Speed = SldSpeed.Value,
-            TransposeSemitones = (int)Math.Round(SldTranspose.Value),
-            OctaveShift = GetComboTagInt(CmbOctave, 0),
+            Speed = _currentSpeed,
+            TransposeSemitones = _currentTranspose,
+            OctaveShift = _currentOctaveShift,
             CountdownSeconds = GetComboTagInt(CmbCountdown, 3),
             PressMode = (NotePressMode)GetComboTagInt(CmbPressMode, 0),
             OutOfRange = (OutOfRangePolicy)GetComboTagInt(CmbOutOfRange, 0),
@@ -327,24 +282,16 @@ public partial class SettingsWindow : Window
         int threshold = (int)Math.Round(SldHitRateThreshold.Value);
         if (_currentSong == null)
         {
-            TxtParamHint.Text = $"提示：主界面会在精确命中率低于 {threshold}% 时建议开启智能移调；勾选上方开关可在切歌/换键位时自动移调。";
+            TxtParamHint.Text = $"提示：倍速、移调与八度已改为按单曲单独记录（在主界面右侧直接调节）；命中率低于 {threshold}% 时会提示开启智能移调。";
             return;
         }
 
         var opts = BuildPreviewOptions();
         var eval = PitchMapper.EvaluateHitRate(_currentSong, _currentPreset, opts);
-        var best = PitchMapper.FindBestTranspose(_currentSong, _currentPreset, opts);
         string detail = eval.FoldedHits > 0
             ? $"（原音域 {eval.InRangeHitPercent:0.0}% + 八度折返精确命中）"
             : string.Empty;
-        bool canImprove = best.ExactHitPercent > eval.ExactHitPercent + 0.05
-            && (best.TransposeSemitones != opts.TransposeSemitones || best.OctaveShift != opts.OctaveShift);
-        string suffix = eval.ExactHitPercent < threshold
-            ? (canImprove
-                ? $" · 低于阈值 {threshold}%，建议点击上方「⚡ 智能移调」（可提至 {best.ExactHitPercent:0.0}%）"
-                : " · 已是当前键位最佳调性")
-            : string.Empty;
-        TxtParamHint.Text = $"《{_currentSong.Title}》在「{_currentPreset.Name}」下的精确命中率：{eval.ExactHitPercent:0.0}%{detail}{suffix}";
+        TxtParamHint.Text = $"当前曲目在「{_currentPreset.Name}」下的精确命中率：{eval.ExactHitPercent:0.0}%{detail}";
     }
 
     private void LoadHotkeysToBoxes(HotkeyConfig cfg)
@@ -392,11 +339,6 @@ public partial class SettingsWindow : Window
         if (_activeTab == 0)
         {
             _isInitializing = true;
-            SldSpeed.Value = 1.0;
-            TxtSpeedVal.Text = "1.00x";
-            SldTranspose.Value = 0;
-            TxtTransposeVal.Text = "0";
-            SelectComboByTag(CmbOctave, "0", 2);
             SelectComboByTag(CmbCountdown, "3", 2);
             SelectComboByTag(CmbPressMode, "0", 0);
             SelectComboByTag(CmbOutOfRange, "0", 0);
@@ -409,7 +351,6 @@ public partial class SettingsWindow : Window
             SldFloatingOpacity.Value = 0.92;
             TxtFloatingOpacityVal.Text = "92%";
             _isInitializing = false;
-            UserModifiedTransposeInDialog = true;
             UpdateHitRateHint();
         }
         else
@@ -426,9 +367,6 @@ public partial class SettingsWindow : Window
 
     private void BtnSave_Click(object sender, RoutedEventArgs e)
     {
-        ResultSpeed = Math.Round(SldSpeed.Value, 2);
-        ResultTranspose = (int)Math.Round(SldTranspose.Value);
-        ResultOctaveShift = GetComboTagInt(CmbOctave, 0);
         ResultCountdownSeconds = GetComboTagInt(CmbCountdown, 3);
         ResultPressMode = (NotePressMode)GetComboTagInt(CmbPressMode, 0);
         ResultOutOfRange = (OutOfRangePolicy)GetComboTagInt(CmbOutOfRange, 0);
@@ -447,12 +385,6 @@ public partial class SettingsWindow : Window
             ToggleFloatingBar = TxtFloat.Text.Trim()
         };
 
-        bool watchNow = ChkWatchBrowserDownloads.IsChecked == true;
-        if (_config.Online.WatchBrowserDownloads != watchNow)
-        {
-            _config.Online.WatchBrowserDownloads = watchNow;
-            OnlineSourcesChanged = true;
-        }
         ApplyWebDavInputsToConfig();
 
         DialogResult = true;
