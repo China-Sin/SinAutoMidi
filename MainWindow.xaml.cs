@@ -15,27 +15,23 @@ namespace MidiAutoPlayer;
 
 public partial class MainWindow : Window
 {
-    private readonly AppConfig _config;
-    private readonly PlaybackEngine _engine = new();
-    private readonly GlobalHotkeyManager _hotkeys = new();
-    private readonly FloatingBarWindow _floatingBar = new();
-    private readonly OnlineLibraryService _onlineService;
-    private readonly BrowserDownloadsWatcher _downloadsWatcher;
-    private readonly Random _rng = new();
+    private enum NavMode
+    {
+        LocalDefault,
+        Favorites,
+        CustomPlaylist,
+        Online,
+        AddScore
+    }
 
-    private readonly List<KeyMapPreset> _allPresets = new();
-    private readonly List<LibrarySongItem> _allLibrarySongs = new();
-    private readonly List<LibrarySongItem> _allFavoriteSongs = new();
-    private readonly List<OnlineTrackItem> _allOnlineMatches = new();
-    private readonly ObservableCollection<LibrarySongItem> _filteredLibrary = new();
-    private readonly ObservableCollection<LibrarySongItem> _filteredFavorites = new();
-    private readonly ObservableCollection<MidiTrackInfo> _currentTracks = new();
-    private readonly ObservableCollection<OnlineTrackItem> _onlineResults = new();
-
-    private enum StatusLevel { Info, Success, Warning, Error }
-
-    private int _onlinePage = 1;
-    private int _onlinePageSize = 6;
+    private sealed class NavPlaylistItem
+    {
+        public string Id { get; init; } = string.Empty;
+        public string Name { get; init; } = string.Empty;
+        public int Count { get; init; }
+        public string DisplayLabel => $"📁  {Name}";
+        public Style? ButtonStyle { get; init; }
+    }
 
     private sealed class OnlineSourceOption
     {
@@ -43,6 +39,31 @@ public partial class MainWindow : Window
         public string DisplayName { get; init; } = string.Empty;
         public override string ToString() => DisplayName;
     }
+
+    private enum StatusLevel { Info, Success, Warning, Error }
+
+    private readonly AppConfig _config;
+    private readonly PlaybackEngine _engine = new();
+    private readonly GlobalHotkeyManager _hotkeys = new();
+    private readonly FloatingBarWindow _floatingBar = new();
+    private readonly OnlineLibraryService _onlineService;
+    private readonly WebDavSyncService _webDavService = new();
+    private readonly BrowserDownloadsWatcher _downloadsWatcher;
+    private readonly LibraryFolderWatcher _libraryWatcher = new();
+    private readonly Random _rng = new();
+
+    private readonly List<KeyMapPreset> _allPresets = new();
+    private readonly List<LibrarySongItem> _allLibrarySongs = new();
+    private readonly List<LibrarySongItem> _allFavoriteSongs = new();
+    private readonly List<LibrarySongItem> _currentViewSourceSongs = new();
+    private readonly List<OnlineTrackItem> _allOnlineMatches = new();
+    private readonly ObservableCollection<LibrarySongItem> _filteredLibrary = new();
+    private readonly ObservableCollection<MidiTrackInfo> _currentTracks = new();
+    private readonly ObservableCollection<OnlineTrackItem> _onlineResults = new();
+    private readonly ObservableCollection<string> _watchedFolders = new();
+
+    private int _onlinePage = 1;
+    private int _onlinePageSize = 6;
 
     private MidiSongData? _currentSong;
     private KeyMapPreset _currentPreset;
@@ -54,8 +75,10 @@ public partial class MainWindow : Window
     private bool _isClosing;
     private bool _onlineLoadedOnce;
     private bool _isBatchMode;
-    private int _activeLeftTab; // 0 = Local, 1 = Favorites, 2 = Online
+    private NavMode _navMode = NavMode.LocalDefault;
+    private string? _activeCustomPlaylistId;
     private CancellationTokenSource? _onlineSearchCts;
+    private CancellationTokenSource? _autoUploadCts;
 
     public MainWindow(AppConfig config)
     {
@@ -64,7 +87,7 @@ public partial class MainWindow : Window
         _downloadsWatcher = new BrowserDownloadsWatcher(ConfigStore.OnlineDownloadsDirectory);
         InitializeComponent();
 
-        WindowBoundsHelper.ApplySafePlacement(this, _config.MainWindowRect, 1060, 640, centerIfInvalid: true);
+        WindowBoundsHelper.ApplySafePlacement(this, _config.MainWindowRect, 1180, 660, centerIfInvalid: true);
         WindowBoundsHelper.ApplySafePlacement(_floatingBar, _config.FloatingBarRect, 424, 112, centerIfInvalid: false);
         if (double.IsNaN(_floatingBar.Left) || double.IsNaN(_floatingBar.Top))
         {
@@ -76,9 +99,9 @@ public partial class MainWindow : Window
         _currentPreset = KeyMapPreset.CreateBuiltInPresets()[0];
 
         LstLibrary.ItemsSource = _filteredLibrary;
-        LstFavorites.ItemsSource = _filteredFavorites;
         LstTracks.ItemsSource = _currentTracks;
         LstOnline.ItemsSource = _onlineResults;
+        LstWatchedFolders.ItemsSource = _watchedFolders;
 
         InitPresets();
         InitControlsFromConfig();
@@ -86,16 +109,15 @@ public partial class MainWindow : Window
         WireEngineEvents();
         WireFloatingBarEvents();
         WireDownloadsWatcher();
+        WireLibraryWatcher();
         RefreshLibrary();
         UpdateAdminBadge();
         UpdateHotkeyHint();
-        UpdateAccountButtonVisual();
         UpdateParamsSummary();
-        UpdateQueueIndicator();
+        SwitchNav(NavMode.LocalDefault);
 
         _isInitializing = false;
 
-        // Auto-load first song in local library if present
         if (_filteredLibrary.Count > 0)
         {
             LoadSongByPath(_filteredLibrary[0].FilePath, autoSmartTranspose: false);
@@ -104,6 +126,7 @@ public partial class MainWindow : Window
 
         SourceInitialized += MainWindow_SourceInitialized;
         Loaded += MainWindow_Loaded;
+        Activated += MainWindow_Activated;
         Closing += MainWindow_Closing;
     }
 
@@ -116,7 +139,7 @@ public partial class MainWindow : Window
         ApplyHotkeys();
     }
 
-    private void MainWindow_Loaded(object sender, RoutedEventArgs e)
+    private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
     {
         WindowBoundsHelper.EnsureOnScreen(this);
         if (_config.ShowFloatingBar)
@@ -124,6 +147,25 @@ public partial class MainWindow : Window
             ShowFloatingBar();
         }
         UpdateFloatingToggleVisual();
+
+        if (_config.WebDav.Enabled && _config.WebDav.AutoSyncOnStartup && _config.WebDav.IsConfigured)
+        {
+            await RunWebDavSyncAsync(isSilentStartup: true);
+        }
+    }
+
+    private void MainWindow_Activated(object? sender, EventArgs e)
+    {
+        if (_isInitializing || _isClosing) return;
+
+        // Lightweight check: if any displayed local file was externally deleted, refresh immediately
+        bool anyMissing = _allLibrarySongs.Any(s => !File.Exists(s.FilePath))
+            || _allFavoriteSongs.Any(s => !File.Exists(s.FilePath))
+            || (_currentSong != null && !File.Exists(_currentSong.FilePath));
+        if (anyMissing)
+        {
+            RefreshLibrary();
+        }
     }
 
     private void MainWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
@@ -131,7 +173,11 @@ public partial class MainWindow : Window
         _isClosing = true;
         _onlineSearchCts?.Cancel();
         _onlineSearchCts?.Dispose();
+        _autoUploadCts?.Cancel();
+        _autoUploadCts?.Dispose();
+        _libraryWatcher.Dispose();
         _downloadsWatcher.Dispose();
+        _webDavService.Dispose();
         _onlineService.Dispose();
         _engine.Dispose();
         _hotkeys.Dispose();
@@ -175,6 +221,7 @@ public partial class MainWindow : Window
     private void InitControlsFromConfig()
     {
         BtnThemeToggle.Content = _config.IsDarkTheme ? "浅色" : "深色";
+        ChkAddPageWatcher.IsChecked = _config.Online.WatchBrowserDownloads;
         UpdateRepeatButtonText();
     }
 
@@ -208,7 +255,7 @@ public partial class MainWindow : Window
         {
             if (sec > 0)
             {
-                TxtCountdownBanner.Text = $"⏳ {sec} 秒后开始演奏，请立即切回游戏窗口！（按 {_config.Hotkeys.EmergencyStop} 可随时急停）";
+                TxtCountdownBanner.Text = $"⏳ {sec} 秒后开始演奏，请立即切回游戏窗口！（按 {_config.Hotkeys.EmergencyStop} 急停）";
                 CountdownBanner.Visibility = Visibility.Visible;
                 _floatingBar.UpdateState(PlaybackState.CountingDown, sec);
             }
@@ -245,7 +292,6 @@ public partial class MainWindow : Window
         });
 
         _engine.StatusMessage += msg => Dispatcher.BeginInvoke(() => SetStatus(msg));
-
         _engine.SongCompleted += () => Dispatcher.BeginInvoke(HandleSongCompleted);
     }
 
@@ -264,27 +310,25 @@ public partial class MainWindow : Window
         };
     }
 
+    private void WireLibraryWatcher()
+    {
+        _libraryWatcher.LibraryChanged += () => Dispatcher.BeginInvoke(() =>
+        {
+            if (!_isClosing) RefreshLibrary();
+        });
+    }
+
     private void OnGlobalHotkey(HotkeyAction action)
     {
         Dispatcher.BeginInvoke(() =>
         {
             switch (action)
             {
-                case HotkeyAction.PlayPause:
-                    TogglePlayPause();
-                    break;
-                case HotkeyAction.EmergencyStop:
-                    EmergencyStop();
-                    break;
-                case HotkeyAction.PrevSong:
-                    PlayPrevSong();
-                    break;
-                case HotkeyAction.NextSong:
-                    PlayNextSong();
-                    break;
-                case HotkeyAction.ToggleFloatingBar:
-                    ToggleFloatingBar();
-                    break;
+                case HotkeyAction.PlayPause: TogglePlayPause(); break;
+                case HotkeyAction.EmergencyStop: EmergencyStop(); break;
+                case HotkeyAction.PrevSong: PlayPrevSong(); break;
+                case HotkeyAction.NextSong: PlayNextSong(); break;
+                case HotkeyAction.ToggleFloatingBar: ToggleFloatingBar(); break;
             }
         });
     }
@@ -334,7 +378,7 @@ public partial class MainWindow : Window
 
     private void UpdateParamsSummary()
     {
-        string pressText = _config.PressMode == NotePressMode.Tap ? "短按弹拨" : "跟随延音";
+        string pressText = _config.PressMode == NotePressMode.Tap ? "短按" : "延音";
         string rangeText = _config.OutOfRange switch
         {
             OutOfRangePolicy.Clamp => "吸附边界",
@@ -351,18 +395,218 @@ public partial class MainWindow : Window
 
     private void UpdateQueueIndicator()
     {
-        TxtQueueIndicator.Text = _activeLeftTab switch
+        string label = _navMode switch
         {
-            0 => "· 上下曲来源：本地曲库",
-            1 => "· 上下曲来源：收藏夹",
-            _ => "· 上下曲来源：在线曲库"
+            NavMode.Favorites => "收藏夹",
+            NavMode.CustomPlaylist => GetActiveCustomPlaylist()?.Name ?? "自定义列表",
+            NavMode.Online => "在线曲库",
+            _ => "默认曲库"
         };
+        TxtQueueIndicator.Text = $"· 上下曲：{label}";
     }
 
-    // ---------------- Library & Favorites ----------------
+    // ---------------- Left Sidebar Navigation & Custom Playlists ----------------
+
+    private PlaylistModel? GetActiveCustomPlaylist() =>
+        _activeCustomPlaylistId == null ? null : _config.Playlists.FirstOrDefault(p => p.Id == _activeCustomPlaylistId);
+
+    private void SwitchNav(NavMode mode, string? customPlaylistId = null)
+    {
+        _navMode = mode;
+        _activeCustomPlaylistId = mode == NavMode.CustomPlaylist ? customPlaylistId : null;
+
+        if (_isBatchMode && mode is NavMode.Online or NavMode.AddScore)
+            SetBatchMode(false);
+
+        bool isSongListView = mode is NavMode.LocalDefault or NavMode.Favorites or NavMode.CustomPlaylist;
+        PanelSongList.Visibility = isSongListView ? Visibility.Visible : Visibility.Collapsed;
+        PanelOnlineLibrary.Visibility = mode == NavMode.Online ? Visibility.Visible : Visibility.Collapsed;
+        PanelAddScore.Visibility = mode == NavMode.AddScore ? Visibility.Visible : Visibility.Collapsed;
+
+        // Contextual buttons in Song List header
+        BtnUploadFavorites.Visibility = mode == NavMode.Favorites ? Visibility.Visible : Visibility.Collapsed;
+        BtnSyncFavorites.Visibility = mode == NavMode.Favorites ? Visibility.Visible : Visibility.Collapsed;
+        BtnClearFavorites.Visibility = mode == NavMode.Favorites ? Visibility.Visible : Visibility.Collapsed;
+        BtnRenameCurrentPlaylist.Visibility = mode == NavMode.CustomPlaylist ? Visibility.Visible : Visibility.Collapsed;
+        BtnRefreshLibrary.Visibility = mode == NavMode.LocalDefault ? Visibility.Visible : Visibility.Collapsed;
+        BtnBatchMode.Visibility = isSongListView ? Visibility.Visible : Visibility.Collapsed;
+
+        TxtViewTitle.Text = mode switch
+        {
+            NavMode.LocalDefault => "默认曲库",
+            NavMode.Favorites => "★ 收藏夹",
+            NavMode.CustomPlaylist => GetActiveCustomPlaylist()?.Name ?? "自定义列表",
+            _ => string.Empty
+        };
+
+        BtnBatchRemove.Content = mode switch
+        {
+            NavMode.Favorites => "取消收藏",
+            NavMode.CustomPlaylist => "移出列表",
+            _ => "移出"
+        };
+
+        TxtListFooterHint.Text = mode switch
+        {
+            NavMode.Favorites => "提示：双击演奏；点击右上角「☁ 上传收藏」或开启自动上传即可跨设备同步",
+            NavMode.CustomPlaylist => "提示：在默认曲库右键曲目选择「添加到列表」即可往此列表添加歌曲",
+            _ => "提示：双击演奏；右键曲目可添加到自定义列表或删除本地文件"
+        };
+
+        UpdateSidebarVisuals();
+        if (isSongListView)
+        {
+            RebuildCurrentViewSongs();
+        }
+        else if (mode == NavMode.AddScore)
+        {
+            RefreshWatchedFoldersList();
+        }
+
+        UpdateQueueIndicator();
+    }
+
+    private void UpdateSidebarVisuals()
+    {
+        var activeStyle = (Style)FindResource("NavButtonActive");
+        var normalStyle = (Style)FindResource("NavButton");
+
+        NavLocalDefault.Style = _navMode == NavMode.LocalDefault ? activeStyle : normalStyle;
+        NavFavorites.Style = _navMode == NavMode.Favorites ? activeStyle : normalStyle;
+        NavOnline.Style = _navMode == NavMode.Online ? activeStyle : normalStyle;
+        NavAddScore.Style = _navMode == NavMode.AddScore ? activeStyle : normalStyle;
+
+        TxtNavDefaultCount.Text = _allLibrarySongs.Count.ToString();
+        TxtNavFavCount.Text = _allFavoriteSongs.Count.ToString();
+
+        var customNavItems = _config.Playlists.Select(pl => new NavPlaylistItem
+        {
+            Id = pl.Id,
+            Name = pl.Name,
+            Count = pl.SongPaths.Count(File.Exists),
+            ButtonStyle = _navMode == NavMode.CustomPlaylist && _activeCustomPlaylistId == pl.Id ? activeStyle : normalStyle
+        }).ToList();
+        NavCustomPlaylists.ItemsSource = customNavItems;
+    }
+
+    private void NavLocalDefault_Click(object sender, RoutedEventArgs e) => SwitchNav(NavMode.LocalDefault);
+
+    private void NavFavorites_Click(object sender, RoutedEventArgs e)
+    {
+        RefreshFavoritesList();
+        SwitchNav(NavMode.Favorites);
+    }
+
+    private void NavCustomPlaylist_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is string id)
+        {
+            SwitchNav(NavMode.CustomPlaylist, id);
+        }
+    }
+
+    private async void NavOnline_Click(object sender, RoutedEventArgs e)
+    {
+        SwitchNav(NavMode.Online);
+        if (!_onlineLoadedOnce)
+        {
+            _onlineLoadedOnce = true;
+            await PerformOnlineSearchAsync(forceRefresh: false);
+        }
+    }
+
+    private void NavAddScore_Click(object sender, RoutedEventArgs e) => SwitchNav(NavMode.AddScore);
+
+    private void BtnNewPlaylist_Click(object sender, RoutedEventArgs e)
+    {
+        CreateNewPlaylistInteractive();
+    }
+
+    private PlaylistModel? CreateNewPlaylistInteractive()
+    {
+        var dlg = new TextInputDialog("新建曲库列表", "请输入新列表名称（例如：原神常弹、古筝曲目）：") { Owner = this };
+        if (dlg.ShowDialog() != true || string.IsNullOrWhiteSpace(dlg.InputText))
+            return null;
+
+        string name = dlg.InputText.Trim();
+        if (_config.Playlists.Any(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+        {
+            SetStatus($"已存在同名列表「{name}」", StatusLevel.Warning);
+            return null;
+        }
+
+        var pl = new PlaylistModel { Name = name };
+        _config.Playlists.Add(pl);
+        ConfigStore.Save(_config);
+        SwitchNav(NavMode.CustomPlaylist, pl.Id);
+        ScheduleAutoUploadFavorites();
+        SetStatus($"已创建自定义列表「{name}」", StatusLevel.Success);
+        return pl;
+    }
+
+    private void MenuRenamePlaylist_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem mi && mi.Tag is string id) RenamePlaylistById(id);
+    }
+
+    private void BtnRenameCurrentPlaylist_Click(object sender, RoutedEventArgs e)
+    {
+        if (_activeCustomPlaylistId != null) RenamePlaylistById(_activeCustomPlaylistId);
+    }
+
+    private void RenamePlaylistById(string id)
+    {
+        var pl = _config.Playlists.FirstOrDefault(p => p.Id == id);
+        if (pl == null) return;
+
+        var dlg = new TextInputDialog("重命名列表", "请输入新的列表名称：", pl.Name) { Owner = this };
+        if (dlg.ShowDialog() != true || string.IsNullOrWhiteSpace(dlg.InputText)) return;
+
+        string newName = dlg.InputText.Trim();
+        if (_config.Playlists.Any(p => p.Id != id && p.Name.Equals(newName, StringComparison.OrdinalIgnoreCase)))
+        {
+            SetStatus($"已存在同名列表「{newName}」", StatusLevel.Warning);
+            return;
+        }
+
+        pl.Name = newName;
+        ConfigStore.Save(_config);
+        if (_navMode == NavMode.CustomPlaylist && _activeCustomPlaylistId == id)
+            TxtViewTitle.Text = newName;
+        UpdateSidebarVisuals();
+        UpdateQueueIndicator();
+        ScheduleAutoUploadFavorites();
+        SetStatus($"已将列表重命名为「{newName}」", StatusLevel.Success);
+    }
+
+    private void MenuDeletePlaylist_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuItem mi || mi.Tag is not string id) return;
+        var pl = _config.Playlists.FirstOrDefault(p => p.Id == id);
+        if (pl == null) return;
+
+        if (MessageBox.Show($"确定删除列表「{pl.Name}」吗？（不会删除本地 MIDI 文件）",
+                "删除列表", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+            return;
+
+        _config.Playlists.Remove(pl);
+        ConfigStore.Save(_config);
+        if (_navMode == NavMode.CustomPlaylist && _activeCustomPlaylistId == id)
+            SwitchNav(NavMode.LocalDefault);
+        else
+            UpdateSidebarVisuals();
+        ScheduleAutoUploadFavorites();
+        SetStatus($"已删除列表「{pl.Name}」");
+    }
+
+    // ---------------- Library, Favorites & Pruning ----------------
 
     private void RefreshLibrary()
     {
+        // Prune any files/folders that were deleted externally on disk
+        bool pruned = _config.PruneMissingFiles();
+        if (pruned) ConfigStore.Save(_config);
+
         _allLibrarySongs.Clear();
         var files = ConfigStore.ScanMidiFiles(_config.LibraryFolders, _config.ImportedFiles, _config.ExcludedFiles);
 
@@ -389,25 +633,32 @@ public partial class MainWindow : Window
             }
         }
 
-        ApplyLibraryFilter();
-        RefreshFavoritesList();
-        UpdateCurrentFavoriteButton();
-    }
-
-    private void ApplyLibraryFilter()
-    {
-        string q = TxtSearch.Text.Trim();
-        TxtSearchPlaceholder.Visibility = string.IsNullOrEmpty(q) ? Visibility.Visible : Visibility.Collapsed;
-
-        _filteredLibrary.Clear();
-        foreach (var item in _allLibrarySongs)
+        // Sync online results downloaded status if local files were removed externally
+        bool onlineChanged = false;
+        foreach (var it in _allOnlineMatches)
         {
-            if (string.IsNullOrEmpty(q) || item.Title.Contains(q, StringComparison.OrdinalIgnoreCase))
+            if (it.IsDownloaded && (string.IsNullOrEmpty(it.LocalPath) || !File.Exists(it.LocalPath)))
             {
-                _filteredLibrary.Add(item);
+                it.IsDownloaded = false;
+                it.IsFavorite = false;
+                it.LocalPath = string.Empty;
+                onlineChanged = true;
             }
         }
-        UpdateLeftTabCount();
+        if (onlineChanged) LstOnline.Items.Refresh();
+
+        // Clear player if currently loaded song was deleted externally
+        if (_currentSong != null && !File.Exists(_currentSong.FilePath))
+        {
+            HandleRemovedCurrentSong(AppConfig.NormalizePath(_currentSong.FilePath));
+        }
+
+        RefreshFavoritesList();
+        RebuildCurrentViewSongs();
+        RefreshWatchedFoldersList();
+        UpdateCurrentFavoriteButton();
+        UpdateSidebarVisuals();
+        _libraryWatcher.UpdateWatchedPaths(_config.LibraryFolders, _config.ImportedFiles);
     }
 
     private void RefreshFavoritesList()
@@ -441,44 +692,122 @@ public partial class MainWindow : Window
                         TrackCount = parsed.Tracks.Count,
                         NoteCount = parsed.Notes.Count,
                         InitialBpm = parsed.InitialBpm,
-                        IsFavorite = true
+                        IsFavorite = true,
+                        BatchCheckVisibility = _isBatchMode ? Visibility.Visible : Visibility.Collapsed
                     });
                 }
                 catch { }
             }
         }
         _config.FavoritePaths = validPaths;
-        ApplyFavoritesFilter();
     }
 
-    private void ApplyFavoritesFilter()
+    private void RebuildCurrentViewSongs()
     {
-        string q = TxtFavSearch.Text.Trim();
-        TxtFavSearchPlaceholder.Visibility = string.IsNullOrEmpty(q) ? Visibility.Visible : Visibility.Collapsed;
+        _currentViewSourceSongs.Clear();
 
-        _filteredFavorites.Clear();
-        foreach (var item in _allFavoriteSongs)
+        if (_navMode == NavMode.LocalDefault)
         {
-            if (string.IsNullOrEmpty(q) || item.Title.Contains(q, StringComparison.OrdinalIgnoreCase))
+            _currentViewSourceSongs.AddRange(_allLibrarySongs);
+        }
+        else if (_navMode == NavMode.Favorites)
+        {
+            _currentViewSourceSongs.AddRange(_allFavoriteSongs);
+        }
+        else if (_navMode == NavMode.CustomPlaylist)
+        {
+            var pl = GetActiveCustomPlaylist();
+            if (pl != null)
             {
-                _filteredFavorites.Add(item);
+                var lookup = _allLibrarySongs.ToDictionary(s => AppConfig.NormalizePath(s.FilePath), StringComparer.OrdinalIgnoreCase);
+                foreach (var raw in pl.SongPaths)
+                {
+                    string norm = AppConfig.NormalizePath(raw);
+                    if (string.IsNullOrEmpty(norm) || !File.Exists(norm)) continue;
+                    if (lookup.TryGetValue(norm, out var existing))
+                    {
+                        _currentViewSourceSongs.Add(existing);
+                    }
+                    else
+                    {
+                        try
+                        {
+                            var parsed = MidiParser.ParseFile(norm);
+                            _currentViewSourceSongs.Add(new LibrarySongItem
+                            {
+                                FilePath = norm,
+                                Title = parsed.Title,
+                                DurationMs = parsed.DurationMs,
+                                TrackCount = parsed.Tracks.Count,
+                                NoteCount = parsed.Notes.Count,
+                                InitialBpm = parsed.InitialBpm,
+                                IsFavorite = _config.IsFavorite(norm),
+                                BatchCheckVisibility = _isBatchMode ? Visibility.Visible : Visibility.Collapsed
+                            });
+                        }
+                        catch { }
+                    }
+                }
             }
         }
-        TxtFavoritesEmpty.Visibility = _filteredFavorites.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        TxtFavoritesEmpty.Text = _allFavoriteSongs.Count == 0
-            ? "还没有收藏的曲谱\n在本地曲库、在线曲库或播放栏点击 ☆ 即可收藏"
-            : "没有匹配搜索关键词的收藏曲谱";
-        UpdateLeftTabCount();
+
+        ApplyLibraryFilter();
     }
 
-    private void UpdateLeftTabCount()
+    private void ApplyLibraryFilter()
     {
-        TxtLibraryCount.Text = _activeLeftTab switch
+        string q = TxtSearch.Text.Trim();
+        TxtSearchPlaceholder.Visibility = string.IsNullOrEmpty(q) ? Visibility.Visible : Visibility.Collapsed;
+
+        _filteredLibrary.Clear();
+        foreach (var item in _currentViewSourceSongs)
         {
-            0 => $"{_filteredLibrary.Count} / {_allLibrarySongs.Count} 首",
-            1 => $"★ {_filteredFavorites.Count} 首",
-            _ => $"{_allOnlineMatches.Count} 首"
-        };
+            item.BatchCheckVisibility = _isBatchMode ? Visibility.Visible : Visibility.Collapsed;
+            if (string.IsNullOrEmpty(q) || item.Title.Contains(q, StringComparison.OrdinalIgnoreCase))
+            {
+                _filteredLibrary.Add(item);
+            }
+        }
+
+        TxtViewCount.Text = string.IsNullOrEmpty(q)
+            ? $"{_currentViewSourceSongs.Count} 首"
+            : $"{_filteredLibrary.Count} / {_currentViewSourceSongs.Count} 首";
+
+        if (_filteredLibrary.Count == 0)
+        {
+            TxtSongListEmpty.Visibility = Visibility.Visible;
+            TxtSongListEmpty.Text = !string.IsNullOrEmpty(q)
+                ? "没有匹配搜索关键词的曲谱"
+                : _navMode switch
+                {
+                    NavMode.Favorites => "还没有收藏的曲谱\n在曲库、在线曲库或播放栏点击 ☆ 即可收藏",
+                    NavMode.CustomPlaylist => "此列表还没有曲谱\n可在「默认」曲库右键歌曲 →「添加到列表」",
+                    _ => "本地曲库为空\n点击左侧「➕ 添加曲谱」导入目录或拖入 .mid 文件"
+                };
+        }
+        else
+        {
+            TxtSongListEmpty.Visibility = Visibility.Collapsed;
+        }
+
+        UpdateBatchCountText();
+    }
+
+    private void RefreshWatchedFoldersList()
+    {
+        _watchedFolders.Clear();
+        string onlineDir = AppConfig.NormalizePath(ConfigStore.OnlineDownloadsDirectory);
+        string webDavDir = AppConfig.NormalizePath(ConfigStore.WebDavSyncedDirectory);
+
+        foreach (var folder in _config.LibraryFolders)
+        {
+            string norm = AppConfig.NormalizePath(folder);
+            if (norm.Equals(onlineDir, StringComparison.OrdinalIgnoreCase) ||
+                norm.Equals(webDavDir, StringComparison.OrdinalIgnoreCase))
+                continue;
+            _watchedFolders.Add(norm);
+        }
+        TxtWatchedFoldersEmpty.Visibility = _watchedFolders.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void SyncFavoriteStates()
@@ -488,10 +817,13 @@ public partial class MainWindow : Window
         foreach (var it in _allOnlineMatches)
             it.IsFavorite = it.IsDownloaded && _config.IsFavorite(it.LocalPath);
 
+        RefreshFavoritesList();
+        if (_navMode is NavMode.LocalDefault or NavMode.Favorites or NavMode.CustomPlaylist)
+            RebuildCurrentViewSongs();
         LstLibrary.Items.Refresh();
         LstOnline.Items.Refresh();
-        RefreshFavoritesList();
         UpdateCurrentFavoriteButton();
+        UpdateSidebarVisuals();
     }
 
     private void UpdateCurrentFavoriteButton()
@@ -511,17 +843,116 @@ public partial class MainWindow : Window
         bool nowFav = _config.ToggleFavorite(path);
         ConfigStore.Save(_config);
         SyncFavoriteStates();
+        ScheduleAutoUploadFavorites();
+
         string title = string.IsNullOrWhiteSpace(displayTitle) ? Path.GetFileNameWithoutExtension(path) : displayTitle;
         SetStatus(nowFav
             ? $"已加入收藏夹：《{title}》（共 {_allFavoriteSongs.Count} 首收藏）"
             : $"已取消收藏：《{title}》", nowFav ? StatusLevel.Success : StatusLevel.Info);
     }
 
+    // ---------------- WebDAV Auto & Manual Upload / Sync ----------------
+
+    private void ScheduleAutoUploadFavorites()
+    {
+        if (!_config.WebDav.Enabled || !_config.WebDav.AutoUploadFavorites || !_config.WebDav.IsConfigured)
+            return;
+
+        _autoUploadCts?.Cancel();
+        _autoUploadCts?.Dispose();
+        _autoUploadCts = new CancellationTokenSource();
+        var ct = _autoUploadCts.Token;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(2000, ct);
+                var res = await _webDavService.UploadFavoritesAsync(_config, ct);
+                if (!ct.IsCancellationRequested && !_isClosing)
+                {
+                    await Dispatcher.BeginInvoke(() =>
+                    {
+                        SetStatus(res.Success ? $"☁ 自动上传成功：{res.Message}" : res.Message,
+                            res.Success ? StatusLevel.Success : StatusLevel.Warning);
+                    });
+                }
+            }
+            catch (OperationCanceledException) { }
+        }, ct);
+    }
+
+    private async void BtnUploadFavorites_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_config.WebDav.IsConfigured)
+        {
+            SetStatus("请先在设置中配置 WebDAV 服务器与账号密码", StatusLevel.Warning);
+            OpenSettingsDialog(initialTab: 3);
+            return;
+        }
+
+        BtnUploadFavorites.IsEnabled = false;
+        BtnSyncFavorites.IsEnabled = false;
+        SetStatus("正在手动上传收藏夹到 WebDAV...", StatusLevel.Info);
+        try
+        {
+            var res = await _webDavService.UploadFavoritesAsync(_config);
+            SetStatus(res.Message, res.Success ? StatusLevel.Success : StatusLevel.Error);
+        }
+        finally
+        {
+            BtnUploadFavorites.IsEnabled = true;
+            BtnSyncFavorites.IsEnabled = true;
+        }
+    }
+
+    private async void BtnSyncFavorites_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_config.WebDav.IsConfigured)
+        {
+            SetStatus("请先在设置中配置 WebDAV 服务器与账号密码", StatusLevel.Warning);
+            OpenSettingsDialog(initialTab: 3);
+            return;
+        }
+
+        await RunWebDavSyncAsync(isSilentStartup: false);
+    }
+
+    private async Task RunWebDavSyncAsync(bool isSilentStartup)
+    {
+        BtnUploadFavorites.IsEnabled = false;
+        BtnSyncFavorites.IsEnabled = false;
+        if (!isSilentStartup) SetStatus("正在与 WebDAV 双向同步收藏夹...", StatusLevel.Info);
+        try
+        {
+            var knownPaths = _allLibrarySongs.Select(s => s.FilePath).ToList();
+            var res = await _webDavService.SyncFavoritesAsync(_config, knownPaths);
+            if (res.Success)
+            {
+                RefreshLibrary();
+                SetStatus(res.Message, StatusLevel.Success);
+            }
+            else if (!isSilentStartup)
+            {
+                SetStatus(res.Message, StatusLevel.Error);
+            }
+        }
+        finally
+        {
+            BtnUploadFavorites.IsEnabled = true;
+            BtnSyncFavorites.IsEnabled = true;
+        }
+    }
+
+    // ---------------- Song Loading & Meta ----------------
+
     private bool LoadSongByPath(string filePath, bool autoSmartTranspose = false)
     {
         if (!File.Exists(filePath))
         {
-            SetStatus($"文件不存在：{filePath}", StatusLevel.Error);
+            HandleRemovedCurrentSong(AppConfig.NormalizePath(filePath));
+            RefreshLibrary();
+            SetStatus($"本地文件已被删除，已自动从目录中清理：{Path.GetFileName(filePath)}", StatusLevel.Warning);
             return false;
         }
 
@@ -532,32 +963,24 @@ public partial class MainWindow : Window
             _engine.LoadSong(song);
 
             _currentTracks.Clear();
-            foreach (var tr in song.Tracks)
-            {
-                _currentTracks.Add(tr);
-            }
+            foreach (var tr in song.Tracks) _currentTracks.Add(tr);
             TxtTracksEmpty.Visibility = _currentTracks.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
-            // Reset song-specific transpose before evaluating the new song
             _transposeSemitones = 0;
             _octaveShift = 0;
             _lastTransposeWasAuto = false;
 
             if (autoSmartTranspose)
-            {
                 RunSmartTranspose(silent: true, isAuto: true);
-            }
             else if (_config.AutoSmartTransposeBelowThreshold)
-            {
                 TryAutoSmartTransposeIfBelowThreshold(silent: false);
-            }
 
             TxtCurrentTitle.Text = song.Title;
             UpdateSongMetaText();
             UpdateParamsSummary();
             UpdateCurrentFavoriteButton();
             SyncFloatingBarSongInfo();
-            HighlightCurrentInLeftList(filePath);
+            HighlightCurrentInList(filePath);
             return true;
         }
         catch (Exception ex)
@@ -567,7 +990,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private void HighlightCurrentInLeftList(string filePath)
+    private void HighlightCurrentInList(string filePath)
     {
         string norm = AppConfig.NormalizePath(filePath);
         bool prev = _isInitializing;
@@ -578,21 +1001,14 @@ public partial class MainWindow : Window
             if (libMatch != null)
             {
                 LstLibrary.SelectedItem = libMatch;
-                if (_activeLeftTab == 0) LstLibrary.ScrollIntoView(libMatch);
-            }
-
-            var favMatch = _filteredFavorites.FirstOrDefault(s => AppConfig.NormalizePath(s.FilePath).Equals(norm, StringComparison.OrdinalIgnoreCase));
-            if (favMatch != null)
-            {
-                LstFavorites.SelectedItem = favMatch;
-                if (_activeLeftTab == 1) LstFavorites.ScrollIntoView(favMatch);
+                if (PanelSongList.Visibility == Visibility.Visible) LstLibrary.ScrollIntoView(libMatch);
             }
 
             var onlineMatch = _onlineResults.FirstOrDefault(it => it.IsDownloaded && AppConfig.NormalizePath(it.LocalPath).Equals(norm, StringComparison.OrdinalIgnoreCase));
             if (onlineMatch != null)
             {
                 LstOnline.SelectedItem = onlineMatch;
-                if (_activeLeftTab == 2) LstOnline.ScrollIntoView(onlineMatch);
+                if (PanelOnlineLibrary.Visibility == Visibility.Visible) LstOnline.ScrollIntoView(onlineMatch);
             }
         }
         finally
@@ -605,7 +1021,7 @@ public partial class MainWindow : Window
     {
         if (_currentSong == null)
         {
-            TxtCurrentMeta.Text = "请在左侧目录中选择一首 .mid 曲谱";
+            TxtCurrentMeta.Text = "请在左侧曲库中选择一首 .mid 曲谱";
             if (HitRateBanner != null) HitRateBanner.Visibility = Visibility.Collapsed;
             return;
         }
@@ -627,31 +1043,25 @@ public partial class MainWindow : Window
 
         TxtHitRatePercent.Text = $"{eval.ExactHitPercent:0.0}%";
         if (!belowThreshold)
-        {
             TxtHitRatePercent.Foreground = (Brush)FindResource("SuccessBrush");
-        }
         else if (eval.ExactHitPercent < Math.Max(60, threshold - 20))
-        {
             TxtHitRatePercent.Foreground = (Brush)FindResource("DangerBrush");
-        }
         else
-        {
             TxtHitRatePercent.Foreground = (Brush)FindResource("WarningBrush");
-        }
 
         HitRateBanner.ToolTip = _config.OutOfRange == OutOfRangePolicy.FoldOctave
-            ? $"当前键位「{_currentPreset.Name}」精确命中率：{eval.ExactHitPercent:0.0}%（{eval.ExactHits}/{eval.TotalNotes} 音符）\n其中原音域直接命中：{eval.InRangeHitPercent:0.0}%（{eval.InRangeHits}），八度折返精确命中：{eval.FoldedHits}\n提示 / 自动智能移调阈值：{threshold}%（可在「调整演奏参数」修改）"
-            : $"当前键位「{_currentPreset.Name}」原音域精确命中率：{eval.ExactHitPercent:0.0}%（{eval.ExactHits}/{eval.TotalNotes} 音符）\n当前超音域处理未开启八度折返；提示 / 自动智能移调阈值：{threshold}%";
+            ? $"当前键位「{_currentPreset.Name}」精确命中率：{eval.ExactHitPercent:0.0}%（{eval.ExactHits}/{eval.TotalNotes} 音符）\n其中原音域直接命中：{eval.InRangeHitPercent:0.0}%（{eval.InRangeHits}），八度折返精确命中：{eval.FoldedHits}"
+            : $"当前键位「{_currentPreset.Name}」原音域精确命中率：{eval.ExactHitPercent:0.0}%（{eval.ExactHits}/{eval.TotalNotes} 音符）";
 
         if (isTransposed)
         {
             string transLabel = (_transposeSemitones != 0, _octaveShift != 0) switch
             {
                 (true, true) => $"移调 {_transposeSemitones:+#;-#;0} · 八度 {_octaveShift:+#;-#;0}",
-                (true, false) => $"移调 {_transposeSemitones:+#;-#;0} 半音",
+                (true, false) => $"移调 {_transposeSemitones:+#;-#;0}",
                 _ => $"八度 {_octaveShift:+#;-#;0}"
             };
-            TxtTransposeState.Text = (_lastTransposeWasAuto ? "已自动" : "已") + transLabel;
+            TxtTransposeState.Text = (_lastTransposeWasAuto ? "自动" : "") + transLabel;
             BadgeTransposeState.Visibility = Visibility.Visible;
             BtnResetTranspose.Visibility = Visibility.Visible;
         }
@@ -668,7 +1078,6 @@ public partial class MainWindow : Window
             TxtHitRateSuggestion.Text = $"低于 {threshold}%，建议开启智能移调（可提至 {best.ExactHitPercent:0.0}%）";
             TxtHitRateSuggestion.Foreground = (Brush)FindResource("WarningBrush");
             TxtHitRateSuggestion.FontWeight = FontWeights.SemiBold;
-            TxtHitRateSuggestion.Visibility = Visibility.Visible;
             BtnQuickSmartTranspose.Style = (Style)FindResource("PrimaryButton");
             BtnQuickSmartTranspose.Visibility = Visibility.Visible;
         }
@@ -681,7 +1090,6 @@ public partial class MainWindow : Window
                 : $"低于 {threshold}%（已是最佳调性，建议换 C 调谱或 36 键）";
             TxtHitRateSuggestion.Foreground = (Brush)FindResource(isTransposed ? "TextSecondaryBrush" : "WarningBrush");
             TxtHitRateSuggestion.FontWeight = FontWeights.Normal;
-            TxtHitRateSuggestion.Visibility = Visibility.Visible;
             BtnQuickSmartTranspose.Style = (Style)FindResource("GhostButton");
             BtnQuickSmartTranspose.Visibility = isTransposed ? Visibility.Collapsed : Visibility.Visible;
         }
@@ -694,7 +1102,6 @@ public partial class MainWindow : Window
                 TxtHitRateSuggestion.Text = $"智能移调可提至 {best.ExactHitPercent:0.0}%";
                 TxtHitRateSuggestion.Foreground = (Brush)FindResource("TextSecondaryBrush");
                 TxtHitRateSuggestion.FontWeight = FontWeights.Normal;
-                TxtHitRateSuggestion.Visibility = Visibility.Visible;
                 BtnQuickSmartTranspose.Style = (Style)FindResource("GhostButton");
                 BtnQuickSmartTranspose.Visibility = Visibility.Visible;
             }
@@ -703,7 +1110,6 @@ public partial class MainWindow : Window
                 TxtHitRateSuggestion.Text = "✓ 已优化至最佳调性";
                 TxtHitRateSuggestion.Foreground = (Brush)FindResource("SuccessBrush");
                 TxtHitRateSuggestion.FontWeight = FontWeights.Normal;
-                TxtHitRateSuggestion.Visibility = Visibility.Visible;
                 BtnQuickSmartTranspose.Visibility = Visibility.Collapsed;
             }
             else
@@ -711,7 +1117,6 @@ public partial class MainWindow : Window
                 TxtHitRateSuggestion.Text = "✓ 调性匹配良好";
                 TxtHitRateSuggestion.Foreground = (Brush)FindResource("SuccessBrush");
                 TxtHitRateSuggestion.FontWeight = FontWeights.Normal;
-                TxtHitRateSuggestion.Visibility = Visibility.Visible;
                 BtnQuickSmartTranspose.Style = (Style)FindResource("GhostButton");
                 BtnQuickSmartTranspose.Visibility = Visibility.Visible;
             }
@@ -753,17 +1158,13 @@ public partial class MainWindow : Window
         };
     }
 
-    // ---------------- Playback Actions (Follows Active Left List) ----------------
+    // ---------------- Playback Actions ----------------
 
     private async void TogglePlayPause()
     {
         if (_currentSong == null)
         {
-            if (_activeLeftTab == 1 && _filteredFavorites.Count > 0)
-            {
-                if (!LoadSongByPath(_filteredFavorites[0].FilePath)) return;
-            }
-            else if (_activeLeftTab == 2 && _onlineResults.Count > 0)
+            if (_navMode == NavMode.Online && _onlineResults.Count > 0)
             {
                 var firstOnline = LstOnline.SelectedItem as OnlineTrackItem ?? _onlineResults[0];
                 if (!await DownloadAndLoadOnlineTrackAsync(firstOnline, null)) return;
@@ -772,9 +1173,13 @@ public partial class MainWindow : Window
             {
                 if (!LoadSongByPath(_filteredLibrary[0].FilePath)) return;
             }
+            else if (_allLibrarySongs.Count > 0)
+            {
+                if (!LoadSongByPath(_allLibrarySongs[0].FilePath)) return;
+            }
             else
             {
-                SetStatus("请先在左侧曲库导入或下载 .mid 曲谱文件。", StatusLevel.Warning);
+                SetStatus("请先在「添加曲谱」导入或从「在线曲库」下载 .mid 曲谱。", StatusLevel.Warning);
                 return;
             }
         }
@@ -788,19 +1193,16 @@ public partial class MainWindow : Window
         SetStatus("已紧急停止并释放所有按键", StatusLevel.Warning);
     }
 
-    private async void PlayPrevSong() => await StepActiveLeftListAsync(-1, autoStart: _engine.State == PlaybackState.Playing);
-    private async void PlayNextSong() => await StepActiveLeftListAsync(+1, autoStart: _engine.State == PlaybackState.Playing);
+    private async void PlayPrevSong() => await StepActiveListAsync(-1, autoStart: _engine.State == PlaybackState.Playing);
+    private async void PlayNextSong() => await StepActiveListAsync(+1, autoStart: _engine.State == PlaybackState.Playing);
 
-    private async Task StepActiveLeftListAsync(int delta, bool autoStart)
+    private async Task StepActiveListAsync(int delta, bool autoStart)
     {
-        // When viewing Online Library, step through ALL online matches (flipping page automatically!)
-        if (_activeLeftTab == 2 && _allOnlineMatches.Count > 0)
+        if (_navMode == NavMode.Online && _allOnlineMatches.Count > 0)
         {
             int curIdx = -1;
             if (LstOnline.SelectedItem is OnlineTrackItem sel)
-            {
                 curIdx = _allOnlineMatches.IndexOf(sel);
-            }
             if (curIdx < 0 && _currentSong != null)
             {
                 string curNorm = AppConfig.NormalizePath(_currentSong.FilePath);
@@ -841,14 +1243,13 @@ public partial class MainWindow : Window
             return;
         }
 
-        // Local Library (tab 0) or Favorites (tab 1)
-        IReadOnlyList<LibrarySongItem> queue = _activeLeftTab == 1
-            ? (_filteredFavorites.Count > 0 ? _filteredFavorites : _allFavoriteSongs)
-            : (_filteredLibrary.Count > 0 ? _filteredLibrary : _allLibrarySongs);
+        IReadOnlyList<LibrarySongItem> queue = _filteredLibrary.Count > 0
+            ? _filteredLibrary
+            : (_currentViewSourceSongs.Count > 0 ? _currentViewSourceSongs : _allLibrarySongs);
 
         if (queue.Count == 0)
         {
-            SetStatus(_activeLeftTab == 1 ? "收藏夹为空，无法切换曲目" : "本地曲库为空，请先导入曲谱", StatusLevel.Warning);
+            SetStatus("当前曲库列表为空，无法切换曲目", StatusLevel.Warning);
             return;
         }
 
@@ -903,7 +1304,7 @@ public partial class MainWindow : Window
                 break;
             case RepeatPlayMode.ListLoop:
             case RepeatPlayMode.Shuffle:
-                await StepActiveLeftListAsync(+1, autoStart: true);
+                await StepActiveListAsync(+1, autoStart: true);
                 break;
         }
     }
@@ -924,9 +1325,7 @@ public partial class MainWindow : Window
         _lastTransposeWasAuto = true;
         if (!silent)
         {
-            SetStatus(
-                $"精确命中率 {currentEval.ExactHitPercent:0.0}% 低于 {threshold}%，已自动智能移调（移调 {_transposeSemitones:+#;-#;0}、八度 {_octaveShift:+#;-#;0}），命中率提升至 {best.ExactHitPercent:0.0}%",
-                StatusLevel.Success);
+            SetStatus($"精确命中率 {currentEval.ExactHitPercent:0.0}% 低于 {threshold}%，已自动智能移调至 {best.ExactHitPercent:0.0}%", StatusLevel.Success);
         }
         return true;
     }
@@ -948,7 +1347,7 @@ public partial class MainWindow : Window
             string detail = changed
                 ? $"精确命中率 {beforeEval.ExactHitPercent:0.0}% → {res.ExactHitPercent:0.0}%"
                 : $"当前已是最佳调性（精确命中率 {res.ExactHitPercent:0.0}%）";
-            SetStatus($"智能移调完成：移调 {_transposeSemitones:+#;-#;0} 半音，八度 {_octaveShift:+#;-#;0}，{detail}", StatusLevel.Success);
+            SetStatus($"智能移调完成：移调 {_transposeSemitones:+#;-#;0}，八度 {_octaveShift:+#;-#;0}，{detail}", StatusLevel.Success);
         }
     }
 
@@ -960,10 +1359,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private void BtnQuickSmartTranspose_Click(object sender, RoutedEventArgs e)
-    {
-        RunSmartTranspose(silent: false, isAuto: false);
-    }
+    private void BtnQuickSmartTranspose_Click(object sender, RoutedEventArgs e) => RunSmartTranspose(silent: false, isAuto: false);
 
     private void BtnResetTranspose_Click(object sender, RoutedEventArgs e)
     {
@@ -976,7 +1372,7 @@ public partial class MainWindow : Window
         SetStatus("已还原为原调（移调 0 · 八度 0）", StatusLevel.Info);
     }
 
-    // ---------------- Library UI Handlers ----------------
+    // ---------------- Add Score / Import Handlers ----------------
 
     private void BtnImportFolder_Click(object sender, RoutedEventArgs e)
     {
@@ -987,8 +1383,19 @@ public partial class MainWindow : Window
                 _config.LibraryFolders.Add(dlg.FolderName);
             ConfigStore.Save(_config);
             RefreshLibrary();
+            SwitchNav(NavMode.LocalDefault);
             SetStatus($"已导入曲库目录：{dlg.FolderName}（当前共 {_allLibrarySongs.Count} 首）", StatusLevel.Success);
         }
+    }
+
+    private void BtnRemoveFolder_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn || btn.Tag is not string folder) return;
+        string norm = AppConfig.NormalizePath(folder);
+        _config.LibraryFolders.RemoveAll(f => AppConfig.NormalizePath(f).Equals(norm, StringComparison.OrdinalIgnoreCase));
+        ConfigStore.Save(_config);
+        RefreshLibrary();
+        SetStatus($"已移除监听目录：{folder}");
     }
 
     private void BtnImportPdf_Click(object sender, RoutedEventArgs e) => OpenPdfImportDialog(null);
@@ -999,15 +1406,13 @@ public partial class MainWindow : Window
         if (dlg.ShowDialog() == true && dlg.ConvertedTracks.Count > 0)
         {
             foreach (var tr in dlg.ConvertedTracks)
-            {
                 _config.UnexcludeFile(tr.MidiPath);
-            }
             ConfigStore.Save(_config);
-            SwitchLeftTab(0);
+            SwitchNav(NavMode.LocalDefault);
             RefreshLibrary();
             LoadSongByPath(dlg.ConvertedTracks[0].MidiPath);
             var first = dlg.ConvertedTracks[0];
-            SetStatus($"PDF/乐谱转换入库成功：《{first.Title}》（{first.TrackCount} 轨 · {first.NoteCount} 音符 · {LibrarySongItem.FormatMs(first.DurationMs)}）", StatusLevel.Success);
+            SetStatus($"PDF/乐谱转换入库成功：《{first.Title}》（{first.TrackCount} 轨 · {first.NoteCount} 音符）", StatusLevel.Success);
         }
     }
 
@@ -1020,9 +1425,7 @@ public partial class MainWindow : Window
             Multiselect = true
         };
         if (dlg.ShowDialog() == true)
-        {
             ImportDroppedPaths(dlg.FileNames);
-        }
     }
 
     private void ImportDroppedPaths(IEnumerable<string> paths)
@@ -1076,14 +1479,24 @@ public partial class MainWindow : Window
         {
             ConfigStore.Save(_config);
             RefreshLibrary();
+            if (_navMode == NavMode.AddScore) SwitchNav(NavMode.LocalDefault);
             if (firstAdded != null) LoadSongByPath(firstAdded);
             SetStatus($"导入完成，当前本地曲库共 {_allLibrarySongs.Count} 首", StatusLevel.Success);
         }
 
         if (firstPdfToConvert != null)
-        {
             OpenPdfImportDialog(firstPdfToConvert);
-        }
+    }
+
+    private void ChkAddPageWatcher_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing) return;
+        _config.Online.WatchBrowserDownloads = ChkAddPageWatcher.IsChecked == true;
+        _downloadsWatcher.SetEnabled(_config.Online.WatchBrowserDownloads);
+        ConfigStore.Save(_config);
+        SetStatus(_config.Online.WatchBrowserDownloads
+            ? "已开启「浏览器下载自动入库」"
+            : "已关闭「浏览器下载自动入库」");
     }
 
     private void Window_DragOver(object sender, DragEventArgs e)
@@ -1095,10 +1508,10 @@ public partial class MainWindow : Window
     private void Window_Drop(object sender, DragEventArgs e)
     {
         if (e.Data.GetDataPresent(DataFormats.FileDrop) && e.Data.GetData(DataFormats.FileDrop) is string[] files)
-        {
             ImportDroppedPaths(files);
-        }
     }
+
+    // ---------------- Unified Song List UI Handlers ----------------
 
     private void BtnRefreshLibrary_Click(object sender, RoutedEventArgs e)
     {
@@ -1112,16 +1525,109 @@ public partial class MainWindow : Window
     {
         if (_isInitializing || _isBatchMode || LstLibrary.SelectedItems.Count > 1) return;
         if (LstLibrary.SelectedItem is LibrarySongItem item && _engine.State == PlaybackState.Stopped)
-        {
             LoadSongByPath(item.FilePath);
-        }
     }
 
     private void LstLibrary_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
         if (LstLibrary.SelectedItem is LibrarySongItem item && LoadSongByPath(item.FilePath))
-        {
             _engine.StartFromBeginning(_currentPreset, BuildPlaybackOptions(), skipCountdown: false);
+    }
+
+    private void LstLibrary_ContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        // Populate "添加到列表" submenu dynamically
+        MenuAddToPlaylist.Items.Clear();
+        foreach (var pl in _config.Playlists)
+        {
+            var mi = new MenuItem { Header = $"📁 {pl.Name}", Tag = pl.Id };
+            mi.Click += MenuAddSelectedToPlaylist_Click;
+            MenuAddToPlaylist.Items.Add(mi);
+        }
+        if (_config.Playlists.Count > 0)
+            MenuAddToPlaylist.Items.Add(new Separator());
+
+        var newPlItem = new MenuItem { Header = "＋ 新建列表并添加..." };
+        newPlItem.Click += MenuCreatePlaylistAndAddSelected_Click;
+        MenuAddToPlaylist.Items.Add(newPlItem);
+
+        // Show "从当前列表移除" only in Favorites or CustomPlaylist view
+        if (_navMode == NavMode.CustomPlaylist)
+        {
+            MenuRemoveFromCurrentList.Header = "从此列表移除";
+            MenuRemoveFromCurrentList.Visibility = Visibility.Visible;
+        }
+        else if (_navMode == NavMode.Favorites)
+        {
+            MenuRemoveFromCurrentList.Header = "取消收藏";
+            MenuRemoveFromCurrentList.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            MenuRemoveFromCurrentList.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void MenuAddSelectedToPlaylist_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuItem mi || mi.Tag is not string plId) return;
+        var items = GetContextTargetLibraryItems();
+        if (items.Count == 0) return;
+
+        int added = 0;
+        foreach (var it in items)
+        {
+            if (_config.AddSongToPlaylist(plId, it.FilePath)) added++;
+        }
+        ConfigStore.Save(_config);
+        UpdateSidebarVisuals();
+        if (_navMode == NavMode.CustomPlaylist && _activeCustomPlaylistId == plId)
+            RebuildCurrentViewSongs();
+        ScheduleAutoUploadFavorites();
+
+        string plName = _config.Playlists.FirstOrDefault(p => p.Id == plId)?.Name ?? "列表";
+        SetStatus(added > 0 ? $"已添加 {added} 首曲目到「{plName}」" : $"所选曲目已在「{plName}」中", StatusLevel.Success);
+    }
+
+    private void MenuCreatePlaylistAndAddSelected_Click(object sender, RoutedEventArgs e)
+    {
+        var items = GetContextTargetLibraryItems();
+        var pl = CreateNewPlaylistInteractive();
+        if (pl == null || items.Count == 0) return;
+
+        foreach (var it in items)
+            _config.AddSongToPlaylist(pl.Id, it.FilePath);
+        ConfigStore.Save(_config);
+        SwitchNav(NavMode.CustomPlaylist, pl.Id);
+        ScheduleAutoUploadFavorites();
+        SetStatus($"已创建「{pl.Name}」并添加 {items.Count} 首曲目", StatusLevel.Success);
+    }
+
+    private void MenuRemoveFromCurrentList_Click(object sender, RoutedEventArgs e)
+    {
+        var items = GetContextTargetLibraryItems();
+        if (items.Count == 0) return;
+        RemoveItemsFromCurrentList(items);
+    }
+
+    private void RemoveItemsFromCurrentList(List<LibrarySongItem> items)
+    {
+        if (_navMode == NavMode.Favorites)
+        {
+            foreach (var it in items) _config.RemoveFavorite(it.FilePath);
+            ConfigStore.Save(_config);
+            SyncFavoriteStates();
+            ScheduleAutoUploadFavorites();
+            SetStatus($"已取消收藏 {items.Count} 首曲目");
+        }
+        else if (_navMode == NavMode.CustomPlaylist && _activeCustomPlaylistId != null)
+        {
+            foreach (var it in items) _config.RemoveSongFromPlaylist(_activeCustomPlaylistId, it.FilePath);
+            ConfigStore.Save(_config);
+            RebuildCurrentViewSongs();
+            UpdateSidebarVisuals();
+            ScheduleAutoUploadFavorites();
+            SetStatus($"已从当前列表移出 {items.Count} 首曲目");
         }
     }
 
@@ -1134,14 +1640,12 @@ public partial class MainWindow : Window
     private void MenuLibraryOpenFolder_Click(object sender, RoutedEventArgs e)
     {
         if (LstLibrary.SelectedItem is LibrarySongItem item && File.Exists(item.FilePath))
-        {
             Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{item.FilePath}\"") { UseShellExecute = true });
-        }
     }
 
-    private void BtnBatchMode_Click(object sender, RoutedEventArgs e)
+    private void SetBatchMode(bool on)
     {
-        _isBatchMode = !_isBatchMode;
+        _isBatchMode = on;
         PanelBatchBar.Visibility = _isBatchMode ? Visibility.Visible : Visibility.Collapsed;
         BtnBatchMode.Content = _isBatchMode ? "完成" : "多选";
         BtnBatchMode.Style = (Style)FindResource(_isBatchMode ? "PrimaryButton" : "GhostButton");
@@ -1151,10 +1655,16 @@ public partial class MainWindow : Window
             item.BatchCheckVisibility = _isBatchMode ? Visibility.Visible : Visibility.Collapsed;
             if (!_isBatchMode) item.IsBatchChecked = false;
         }
+        foreach (var item in _filteredLibrary)
+        {
+            item.BatchCheckVisibility = _isBatchMode ? Visibility.Visible : Visibility.Collapsed;
+            if (!_isBatchMode) item.IsBatchChecked = false;
+        }
         LstLibrary.Items.Refresh();
         UpdateBatchCountText();
     }
 
+    private void BtnBatchMode_Click(object sender, RoutedEventArgs e) => SetBatchMode(!_isBatchMode);
     private void BatchCheck_Changed(object sender, RoutedEventArgs e) => UpdateBatchCountText();
 
     private void UpdateBatchCountText()
@@ -1182,10 +1692,13 @@ public partial class MainWindow : Window
         var items = _filteredLibrary.Where(x => x.IsBatchChecked).ToList();
         if (items.Count == 0)
         {
-            SetStatus("请先勾选要移出曲库的曲目", StatusLevel.Warning);
+            SetStatus("请先勾选要移出的曲目", StatusLevel.Warning);
             return;
         }
-        RemoveLibraryItems(items);
+        if (_navMode is NavMode.Favorites or NavMode.CustomPlaylist)
+            RemoveItemsFromCurrentList(items);
+        else
+            RemoveLibraryItems(items);
     }
 
     private void BtnBatchDelete_Click(object sender, RoutedEventArgs e)
@@ -1230,12 +1743,13 @@ public partial class MainWindow : Window
             string norm = AppConfig.NormalizePath(item.FilePath);
             _config.ImportedFiles.RemoveAll(f => AppConfig.NormalizePath(f).Equals(norm, StringComparison.OrdinalIgnoreCase));
             _config.RemoveFavorite(norm);
+            _config.RemoveSongFromAllPlaylists(norm);
             _config.ExcludeFile(norm);
             HandleRemovedCurrentSong(norm);
         }
         ConfigStore.Save(_config);
         RefreshLibrary();
-        UpdateBatchCountText();
+        ScheduleAutoUploadFavorites();
         SetStatus(items.Count == 1
             ? $"已从曲库移除：《{items[0].Title}》（本地文件已保留）"
             : $"已批量从曲库移除 {items.Count} 首曲目（本地文件已保留）", StatusLevel.Success);
@@ -1249,8 +1763,8 @@ public partial class MainWindow : Window
             ? $"确定要永久删除本地 MIDI 文件吗？此操作无法撤销。\n\n曲目：{items[0].Title}\n路径：{items[0].FilePath}"
             : $"确定要永久删除以下 {items.Count} 个本地 MIDI 文件吗？此操作无法撤销。\n\n{preview}";
 
-        var res = MessageBox.Show(prompt, "确认删除本地文件", MessageBoxButton.YesNo, MessageBoxImage.Warning);
-        if (res != MessageBoxResult.Yes) return;
+        if (MessageBox.Show(prompt, "确认删除本地文件", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            return;
 
         int deleted = 0;
         var failed = new List<string>();
@@ -1258,9 +1772,7 @@ public partial class MainWindow : Window
         {
             string norm = AppConfig.NormalizePath(item.FilePath);
             if (_currentSong != null && AppConfig.NormalizePath(_currentSong.FilePath).Equals(norm, StringComparison.OrdinalIgnoreCase))
-            {
                 _engine.Stop();
-            }
 
             try
             {
@@ -1276,6 +1788,7 @@ public partial class MainWindow : Window
 
             _config.ImportedFiles.RemoveAll(f => AppConfig.NormalizePath(f).Equals(norm, StringComparison.OrdinalIgnoreCase));
             _config.RemoveFavorite(norm);
+            _config.RemoveSongFromAllPlaylists(norm);
             _config.UnexcludeFile(norm);
 
             foreach (var it in _allOnlineMatches)
@@ -1293,7 +1806,7 @@ public partial class MainWindow : Window
         ConfigStore.Save(_config);
         LstOnline.Items.Refresh();
         RefreshLibrary();
-        UpdateBatchCountText();
+        ScheduleAutoUploadFavorites();
 
         if (failed.Count > 0)
         {
@@ -1315,7 +1828,7 @@ public partial class MainWindow : Window
         _currentTracks.Clear();
         TxtTracksEmpty.Visibility = Visibility.Visible;
         TxtCurrentTitle.Text = "未选择曲谱";
-        TxtCurrentMeta.Text = "请在左侧目录中选择一首 .mid 曲谱";
+        TxtCurrentMeta.Text = "请在左侧曲库中选择一首 .mid 曲谱";
         HitRateBanner.Visibility = Visibility.Collapsed;
         TxtTimeCurrent.Text = "00:00";
         TxtTimeTotal.Text = "00:00";
@@ -1324,61 +1837,22 @@ public partial class MainWindow : Window
         SyncFloatingBarSongInfo();
     }
 
-    // ---------------- Favorites UI Handlers ----------------
-
     private void BtnToggleFavorite_Click(object sender, RoutedEventArgs e)
     {
         if (sender is Button btn && btn.Tag is string path)
-        {
             ToggleFavoritePath(path);
-        }
     }
 
     private void BtnFavoriteCurrent_Click(object sender, RoutedEventArgs e)
     {
         if (_currentSong != null && !string.IsNullOrWhiteSpace(_currentSong.FilePath))
-        {
             ToggleFavoritePath(_currentSong.FilePath, _currentSong.Title);
-        }
     }
 
     private void MenuLibraryToggleFavorite_Click(object sender, RoutedEventArgs e)
     {
         if (LstLibrary.SelectedItem is LibrarySongItem item)
             ToggleFavoritePath(item.FilePath, item.Title);
-    }
-
-    private void TxtFavSearch_TextChanged(object sender, TextChangedEventArgs e) => ApplyFavoritesFilter();
-
-    private void LstFavorites_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_isInitializing) return;
-        if (LstFavorites.SelectedItem is LibrarySongItem item && _engine.State == PlaybackState.Stopped)
-        {
-            LoadSongByPath(item.FilePath);
-        }
-    }
-
-    private void LstFavorites_MouseDoubleClick(object sender, MouseButtonEventArgs e)
-    {
-        if (LstFavorites.SelectedItem is LibrarySongItem item && LoadSongByPath(item.FilePath))
-        {
-            _engine.StartFromBeginning(_currentPreset, BuildPlaybackOptions(), skipCountdown: false);
-        }
-    }
-
-    private void BtnPlayFavorites_Click(object sender, RoutedEventArgs e)
-    {
-        if (_filteredFavorites.Count == 0)
-        {
-            SetStatus("收藏夹为空，请先点击 ☆ 收藏曲谱", StatusLevel.Warning);
-            return;
-        }
-        var startItem = LstFavorites.SelectedItem as LibrarySongItem ?? _filteredFavorites[0];
-        if (LoadSongByPath(startItem.FilePath))
-        {
-            _engine.StartFromBeginning(_currentPreset, BuildPlaybackOptions(), skipCountdown: false);
-        }
     }
 
     private void BtnClearFavorites_Click(object sender, RoutedEventArgs e)
@@ -1390,28 +1864,9 @@ public partial class MainWindow : Window
             _config.FavoritePaths.Clear();
             ConfigStore.Save(_config);
             SyncFavoriteStates();
+            ScheduleAutoUploadFavorites();
             SetStatus("已清空收藏夹");
         }
-    }
-
-    private void MenuFavPlay_Click(object sender, RoutedEventArgs e)
-    {
-        if (LstFavorites.SelectedItem is LibrarySongItem item && LoadSongByPath(item.FilePath))
-            _engine.StartFromBeginning(_currentPreset, BuildPlaybackOptions(), skipCountdown: false);
-    }
-
-    private void MenuFavOpenFolder_Click(object sender, RoutedEventArgs e)
-    {
-        if (LstFavorites.SelectedItem is LibrarySongItem item && File.Exists(item.FilePath))
-        {
-            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{item.FilePath}\"") { UseShellExecute = true });
-        }
-    }
-
-    private void MenuFavRemove_Click(object sender, RoutedEventArgs e)
-    {
-        if (LstFavorites.SelectedItem is LibrarySongItem item)
-            ToggleFavoritePath(item.FilePath, item.Title);
     }
 
     // ---------------- Transport & Settings Handlers ----------------
@@ -1432,10 +1887,10 @@ public partial class MainWindow : Window
     {
         BtnRepeatMode.Content = _config.RepeatMode switch
         {
-            RepeatPlayMode.SingleOnce => "① 单曲播放",
+            RepeatPlayMode.SingleOnce => "① 单曲",
             RepeatPlayMode.SingleLoop => "↻ 单曲循环",
             RepeatPlayMode.ListLoop => "⟲ 列表循环",
-            RepeatPlayMode.Shuffle => "⇄ 随机播放",
+            RepeatPlayMode.Shuffle => "⇄ 随机",
             _ => "⟲ 列表循环"
         };
     }
@@ -1460,9 +1915,7 @@ public partial class MainWindow : Window
 
         int maxNotes = melodic.Max(t => t.NoteCount);
         var candidates = melodic.Where(t => t.NoteCount >= Math.Max(15, maxNotes * 0.15)).ToList();
-        var best = (candidates.Count > 0 ? candidates : melodic)
-            .OrderByDescending(t => t.AvgPitch)
-            .First();
+        var best = (candidates.Count > 0 ? candidates : melodic).OrderByDescending(t => t.AvgPitch).First();
 
         foreach (var t in _currentTracks) t.IsEnabled = t == best;
         LstTracks.Items.Refresh();
@@ -1499,15 +1952,9 @@ public partial class MainWindow : Window
         UpdateParamsSummary();
         SyncFloatingBarSongInfo();
         ConfigStore.Save(_config);
-        if (autoApplied)
-        {
-            var eval = _currentSong != null ? PitchMapper.EvaluateHitRate(_currentSong, _currentPreset, BuildPlaybackOptions()) : default;
-            SetStatus($"已切换键位方案「{preset.Name}」，并自动智能移调（移调 {_transposeSemitones:+#;-#;0}、八度 {_octaveShift:+#;-#;0}，精确命中率 {eval.ExactHitPercent:0.0}%）", StatusLevel.Success);
-        }
-        else
-        {
-            SetStatus($"已切换键位方案：{preset.Name}（{preset.Description}）");
-        }
+        SetStatus(autoApplied
+            ? $"已切换键位「{preset.Name}」并自动智能移调"
+            : $"已切换键位方案：{preset.Name}");
     }
 
     private void BtnEditPreset_Click(object sender, RoutedEventArgs e)
@@ -1531,28 +1978,49 @@ public partial class MainWindow : Window
         }
     }
 
-    private void BtnSettings_Click(object sender, RoutedEventArgs e)
+    private void BtnSettings_Click(object sender, RoutedEventArgs e) => OpenSettingsDialog(initialTab: 0);
+
+    private async void OpenSettingsDialog(int initialTab)
     {
         var enabledTracks = _currentTracks.Where(t => t.IsEnabled).Select(t => t.Index).ToHashSet();
+        var knownPaths = _allLibrarySongs.Select(s => s.FilePath).ToList();
         var dlg = new SettingsWindow(
             _config,
+            _onlineService,
+            _webDavService,
+            knownPaths,
             _currentSong,
             _currentPreset,
             _transposeSemitones,
             _octaveShift,
             enabledTracks,
-            initialTab: 0)
+            initialTab: initialTab)
         {
             Owner = this
         };
 
-        if (dlg.ShowDialog() == true)
+        bool? res = dlg.ShowDialog();
+        if (dlg.WebDavSyncedLibrary)
+        {
+            RefreshLibrary();
+        }
+        if (dlg.OnlineSourcesChanged)
+        {
+            InitOnlineSources();
+            _downloadsWatcher.SetEnabled(_config.Online.WatchBrowserDownloads);
+            _isInitializing = true;
+            ChkAddPageWatcher.IsChecked = _config.Online.WatchBrowserDownloads;
+            _isInitializing = false;
+            if (PanelOnlineLibrary.Visibility == Visibility.Visible)
+                await PerformOnlineSearchAsync(forceRefresh: true);
+        }
+
+        if (res == true)
         {
             _config.Speed = dlg.ResultSpeed;
             _transposeSemitones = dlg.ResultTranspose;
             _octaveShift = dlg.ResultOctaveShift;
-            if (dlg.UserModifiedTransposeInDialog)
-                _lastTransposeWasAuto = false;
+            if (dlg.UserModifiedTransposeInDialog) _lastTransposeWasAuto = false;
             _config.CountdownSeconds = dlg.ResultCountdownSeconds;
             _config.PressMode = dlg.ResultPressMode;
             _config.OutOfRange = dlg.ResultOutOfRange;
@@ -1563,11 +2031,8 @@ public partial class MainWindow : Window
             _config.SmartTransposeThresholdPercent = dlg.ResultSmartTransposeThresholdPercent;
             _config.Hotkeys = dlg.ResultHotkeys;
 
-            bool autoAppliedNow = false;
             if (_config.AutoSmartTransposeBelowThreshold && !dlg.UserModifiedTransposeInDialog && _currentSong != null)
-            {
-                autoAppliedNow = TryAutoSmartTransposeIfBelowThreshold(silent: true);
-            }
+                TryAutoSmartTransposeIfBelowThreshold(silent: true);
 
             ApplyHotkeys();
             ApplyLiveTransposeIfPlaying();
@@ -1575,15 +2040,7 @@ public partial class MainWindow : Window
             UpdateParamsSummary();
             SyncFloatingBarSongInfo();
             ConfigStore.Save(_config);
-            if (autoAppliedNow && _currentSong != null)
-            {
-                var eval = PitchMapper.EvaluateHitRate(_currentSong, _currentPreset, BuildPlaybackOptions());
-                SetStatus($"设置已保存，并已自动智能移调（移调 {_transposeSemitones:+#;-#;0}、八度 {_octaveShift:+#;-#;0}，精确命中率 {eval.ExactHitPercent:0.0}%）", StatusLevel.Success);
-            }
-            else
-            {
-                SetStatus("演奏参数与热键设置已保存生效", StatusLevel.Success);
-            }
+            SetStatus("设置已保存生效", StatusLevel.Success);
         }
     }
 
@@ -1616,7 +2073,7 @@ public partial class MainWindow : Window
 
     private void UpdateFloatingToggleVisual()
     {
-        BtnFloatingToggle.Content = _floatingBar.IsVisible ? "隐藏悬浮条" : "显示悬浮条";
+        BtnFloatingToggle.Content = _floatingBar.IsVisible ? "隐藏悬浮条" : "悬浮条";
     }
 
     private void BtnThemeToggle_Click(object sender, RoutedEventArgs e)
@@ -1628,10 +2085,11 @@ public partial class MainWindow : Window
         UpdateAdminBadge();
         UpdateCurrentFavoriteButton();
         UpdateSongMetaText();
+        UpdateSidebarVisuals();
         ConfigStore.Save(_config);
     }
 
-    // ---------------- Online Library & Accounts ----------------
+    // ---------------- Online Library ----------------
 
     private void InitOnlineSources()
     {
@@ -1672,68 +2130,6 @@ public partial class MainWindow : Window
             SetStatus($"已自动捕获浏览器下载的 MIDI 并入库：{Path.GetFileNameWithoutExtension(importedPath)}", StatusLevel.Success);
         });
         _downloadsWatcher.SetEnabled(_config.Online.WatchBrowserDownloads);
-        UpdateWatcherHint();
-    }
-
-    private void UpdateWatcherHint()
-    {
-        bool on = _config.Online.WatchBrowserDownloads;
-        BtnWatcherToggle.Content = on ? "浏览器下载自动入库: 开" : "浏览器下载自动入库: 关";
-        BtnWatcherToggle.SetResourceReference(Control.ForegroundProperty, on ? "SuccessBrush" : "TextSecondaryBrush");
-    }
-
-    private void BtnWatcherToggle_Click(object sender, RoutedEventArgs e)
-    {
-        _config.Online.WatchBrowserDownloads = !_config.Online.WatchBrowserDownloads;
-        _downloadsWatcher.SetEnabled(_config.Online.WatchBrowserDownloads);
-        ConfigStore.Save(_config);
-        UpdateWatcherHint();
-        SetStatus(
-            _config.Online.WatchBrowserDownloads
-                ? "已开启「浏览器下载自动入库」：用浏览器下载的 .mid 文件会自动导入本地曲库"
-                : "已关闭「浏览器下载自动入库」（可随时点击底部按钮重新开启）",
-            _config.Online.WatchBrowserDownloads ? StatusLevel.Success : StatusLevel.Info);
-    }
-
-    private void UpdateAccountButtonVisual()
-    {
-        bool loggedIn = !string.IsNullOrWhiteSpace(_onlineService.GetGitHubToken());
-        BtnAccountLogin.Content = loggedIn
-            ? $"@{(_config.Online.GitHubUsername is { Length: > 0 } u ? u : "GitHub")}"
-            : "账号登录";
-    }
-
-    private void SwitchLeftTab(int idx)
-    {
-        _activeLeftTab = idx;
-        PanelLocalLibrary.Visibility = idx == 0 ? Visibility.Visible : Visibility.Collapsed;
-        PanelFavorites.Visibility = idx == 1 ? Visibility.Visible : Visibility.Collapsed;
-        PanelOnlineLibrary.Visibility = idx == 2 ? Visibility.Visible : Visibility.Collapsed;
-
-        BtnTabLocal.Style = (Style)FindResource(idx == 0 ? "PrimaryButton" : "GhostButton");
-        BtnTabFavorites.Style = (Style)FindResource(idx == 1 ? "PrimaryButton" : "GhostButton");
-        BtnTabOnline.Style = (Style)FindResource(idx == 2 ? "PrimaryButton" : "GhostButton");
-        UpdateLeftTabCount();
-        UpdateQueueIndicator();
-    }
-
-    private void BtnTabLocal_Click(object sender, RoutedEventArgs e) => SwitchLeftTab(0);
-
-    private void BtnTabFavorites_Click(object sender, RoutedEventArgs e)
-    {
-        RefreshFavoritesList();
-        SwitchLeftTab(1);
-    }
-
-    private async void BtnTabOnline_Click(object sender, RoutedEventArgs e)
-    {
-        SwitchLeftTab(2);
-
-        if (!_onlineLoadedOnce)
-        {
-            _onlineLoadedOnce = true;
-            await PerformOnlineSearchAsync(forceRefresh: false);
-        }
     }
 
     private async void CmbOnlineSource_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -1792,14 +2188,12 @@ public partial class MainWindow : Window
             }
             _onlinePage = 1;
             RenderOnlineCurrentPage();
-            UpdateLeftTabCount();
+            TxtOnlineCount.Text = $"{_allOnlineMatches.Count} 首";
 
             if (_allOnlineMatches.Count == 0)
             {
                 bool canSwitchAll = opt.Id != "all";
-                string title = string.IsNullOrEmpty(query)
-                    ? "⚠ 当前曲库暂无曲谱"
-                    : $"⚠ 内置免费源未找到「{query}」";
+                string title = string.IsNullOrEmpty(query) ? "⚠ 当前曲库暂无曲谱" : $"⚠ 内置免费源未找到「{query}」";
                 string desc = canSwitchAll
                     ? $"「{opt.DisplayName}」返回 0 首。可先一键切到「全网免费源聚合」，或直接去 B 站找 UP 主分享："
                     : "已搜完内置全网免费完整库仍无匹配，建议直接去 B 站搜索 UP 主免费分享的 .mid 合集：";
@@ -1818,7 +2212,7 @@ public partial class MainWindow : Window
             _allOnlineMatches.Clear();
             _onlineResults.Clear();
             PanelOnlinePagination.Visibility = Visibility.Collapsed;
-            UpdateLeftTabCount();
+            TxtOnlineCount.Text = "0 首";
             ShowOnlineOverlay("⚠ 在线曲库查询失败", ex.Message, StatusLevel.Error, showSwitchAll: opt.Id != "all", showFallbacks: !string.IsNullOrEmpty(query));
             SetStatus($"在线曲库查询失败：{ex.Message}", StatusLevel.Error);
         }
@@ -1868,7 +2262,6 @@ public partial class MainWindow : Window
     {
         double h = LstOnline.ActualHeight;
         if (h <= 60) return _onlinePageSize;
-        // Each Online list item takes ~55px (padding + 2 lines + item margin)
         return Math.Clamp((int)Math.Floor((h - 4) / 55.0), 4, 20);
     }
 
@@ -1891,9 +2284,7 @@ public partial class MainWindow : Window
 
         _onlineResults.Clear();
         for (int i = 0; i < take; i++)
-        {
             _onlineResults.Add(_allOnlineMatches[start + i]);
-        }
 
         PanelOnlinePagination.Visibility = Visibility.Visible;
         TxtOnlinePageInfo.Text = $"第 {_onlinePage} / {totalPages} 页";
@@ -1907,29 +2298,16 @@ public partial class MainWindow : Window
     {
         if (PanelOnlineLibrary.Visibility != Visibility.Visible || _allOnlineMatches.Count == 0) return;
         int newSize = ComputeOnlinePageSize();
-        if (newSize != _onlinePageSize)
-        {
-            RenderOnlineCurrentPage();
-        }
+        if (newSize != _onlinePageSize) RenderOnlineCurrentPage();
     }
 
-    private void BtnOnlineFirst_Click(object sender, RoutedEventArgs e)
-    {
-        _onlinePage = 1;
-        RenderOnlineCurrentPage();
-    }
-
-    private void BtnOnlinePrev_Click(object sender, RoutedEventArgs e)
-    {
-        if (_onlinePage > 1) { _onlinePage--; RenderOnlineCurrentPage(); }
-    }
-
+    private void BtnOnlineFirst_Click(object sender, RoutedEventArgs e) { _onlinePage = 1; RenderOnlineCurrentPage(); }
+    private void BtnOnlinePrev_Click(object sender, RoutedEventArgs e) { if (_onlinePage > 1) { _onlinePage--; RenderOnlineCurrentPage(); } }
     private void BtnOnlineNext_Click(object sender, RoutedEventArgs e)
     {
         int totalPages = Math.Max(1, (_allOnlineMatches.Count + _onlinePageSize - 1) / _onlinePageSize);
         if (_onlinePage < totalPages) { _onlinePage++; RenderOnlineCurrentPage(); }
     }
-
     private void BtnOnlineLast_Click(object sender, RoutedEventArgs e)
     {
         _onlinePage = Math.Max(1, (_allOnlineMatches.Count + _onlinePageSize - 1) / _onlinePageSize);
@@ -1954,9 +2332,7 @@ public partial class MainWindow : Window
     private async void BtnDownloadOnlineTrack_Click(object sender, RoutedEventArgs e)
     {
         if (sender is Button btn && btn.Tag is OnlineTrackItem item)
-        {
             await DownloadAndLoadOnlineTrackAsync(item, btn);
-        }
     }
 
     private async void BtnFavoriteOnlineTrack_Click(object sender, RoutedEventArgs e)
@@ -1979,7 +2355,8 @@ public partial class MainWindow : Window
             ConfigStore.Save(_config);
             RefreshLibrary();
             SyncFavoriteStates();
-            SetStatus($"已下载并收藏：《{item.Title}》（可在「★ 收藏夹」随时播放）", StatusLevel.Success);
+            ScheduleAutoUploadFavorites();
+            SetStatus($"已下载并收藏：《{item.Title}》（可在左侧「★ 收藏夹」随时播放）", StatusLevel.Success);
         }
         catch (Exception ex)
         {
@@ -1994,13 +2371,8 @@ public partial class MainWindow : Window
 
     private async void LstOnline_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
-        if (LstOnline.SelectedItem is OnlineTrackItem item)
-        {
-            if (await DownloadAndLoadOnlineTrackAsync(item, null))
-            {
-                _engine.StartFromBeginning(_currentPreset, BuildPlaybackOptions(), skipCountdown: false);
-            }
-        }
+        if (LstOnline.SelectedItem is OnlineTrackItem item && await DownloadAndLoadOnlineTrackAsync(item, null))
+            _engine.StartFromBeginning(_currentPreset, BuildPlaybackOptions(), skipCountdown: false);
     }
 
     private async Task<bool> DownloadAndLoadOnlineTrackAsync(OnlineTrackItem item, Button? triggerBtn)
@@ -2052,29 +2424,12 @@ public partial class MainWindow : Window
         }
     }
 
-    private async void BtnAccountLogin_Click(object sender, RoutedEventArgs e)
-    {
-        var dlg = new OnlineAccountsWindow(_config, _onlineService) { Owner = this };
-        dlg.ShowDialog();
-        if (dlg.Changed)
-        {
-            InitOnlineSources();
-            UpdateAccountButtonVisual();
-            _downloadsWatcher.SetEnabled(_config.Online.WatchBrowserDownloads);
-            UpdateWatcherHint();
-            if (PanelOnlineLibrary.Visibility == Visibility.Visible)
-            {
-                await PerformOnlineSearchAsync(forceRefresh: true);
-            }
-        }
-    }
-
     private void BtnSearchBilibili_Click(object sender, RoutedEventArgs e)
     {
         string q = TxtOnlineSearch.Text.Trim();
         string kw = string.IsNullOrEmpty(q) ? "原神 永劫无间 midi" : $"{q} midi";
         string url = $"https://search.bilibili.com/all?keyword={Uri.EscapeDataString(kw)}";
         Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
-        SetStatus($"已在浏览器打开 B 站搜索「{kw}」（免费 · UP 主网盘分享），下载 .mid 后若开启自动入库将直接导入", StatusLevel.Info);
+        SetStatus($"已在浏览器打开 B 站搜索「{kw}」（免费 · UP 主网盘分享）", StatusLevel.Info);
     }
 }

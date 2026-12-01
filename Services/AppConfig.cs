@@ -58,6 +58,23 @@ public sealed class SavedWindowRect
     public double Height { get; set; } = double.NaN;
 }
 
+public sealed class WebDavConfig
+{
+    public bool Enabled { get; set; } = false;
+    public string ServerUrl { get; set; } = string.Empty;
+    public string RemoteFolder { get; set; } = "SinAutoMidi";
+    public string Username { get; set; } = string.Empty;
+    public string EncryptedPassword { get; set; } = string.Empty;
+    public bool AutoUploadFavorites { get; set; } = true;
+    public bool AutoSyncOnStartup { get; set; } = false;
+    public string LastSyncUtc { get; set; } = string.Empty;
+
+    public bool IsConfigured =>
+        !string.IsNullOrWhiteSpace(ServerUrl) &&
+        !string.IsNullOrWhiteSpace(Username) &&
+        !string.IsNullOrWhiteSpace(EncryptedPassword);
+}
+
 public sealed class AppConfig
 {
     public bool IsDarkTheme { get; set; } = true;
@@ -84,6 +101,7 @@ public sealed class AppConfig
     public double FloatingBarOpacity { get; set; } = 0.92;
     public HotkeyConfig Hotkeys { get; set; } = new();
     public OnlineLibraryConfig Online { get; set; } = new();
+    public WebDavConfig WebDav { get; set; } = new();
     public SavedWindowRect MainWindowRect { get; set; } = new();
     public SavedWindowRect FloatingBarRect { get; set; } = new();
 
@@ -142,6 +160,78 @@ public sealed class AppConfig
         if (string.IsNullOrEmpty(norm)) return;
         ExcludedFiles.RemoveAll(p => NormalizePath(p).Equals(norm, StringComparison.OrdinalIgnoreCase));
     }
+
+    public bool AddSongToPlaylist(string playlistId, string path)
+    {
+        var pl = Playlists.FirstOrDefault(p => p.Id == playlistId);
+        if (pl == null) return false;
+        string norm = NormalizePath(path);
+        if (string.IsNullOrEmpty(norm)) return false;
+        if (pl.SongPaths.Any(p => NormalizePath(p).Equals(norm, StringComparison.OrdinalIgnoreCase)))
+            return false;
+        pl.SongPaths.Add(norm);
+        return true;
+    }
+
+    public bool RemoveSongFromPlaylist(string playlistId, string path)
+    {
+        var pl = Playlists.FirstOrDefault(p => p.Id == playlistId);
+        if (pl == null) return false;
+        string norm = NormalizePath(path);
+        if (string.IsNullOrEmpty(norm)) return false;
+        return pl.SongPaths.RemoveAll(p => NormalizePath(p).Equals(norm, StringComparison.OrdinalIgnoreCase)) > 0;
+    }
+
+    public int RemoveSongFromAllPlaylists(string path)
+    {
+        string norm = NormalizePath(path);
+        if (string.IsNullOrEmpty(norm)) return 0;
+        int removed = 0;
+        foreach (var pl in Playlists)
+        {
+            removed += pl.SongPaths.RemoveAll(p => NormalizePath(p).Equals(norm, StringComparison.OrdinalIgnoreCase));
+        }
+        return removed;
+    }
+
+    /// <summary>
+    /// 清理所有已被外部删除的本地文件与失效目录引用，返回是否有变动。
+    /// </summary>
+    public bool PruneMissingFiles()
+    {
+        bool changed = false;
+
+        int impRemoved = ImportedFiles.RemoveAll(p => string.IsNullOrWhiteSpace(p) || !File.Exists(p));
+        if (impRemoved > 0) changed = true;
+
+        int favRemoved = FavoritePaths.RemoveAll(p => string.IsNullOrWhiteSpace(p) || !File.Exists(p));
+        if (favRemoved > 0) changed = true;
+
+        int exRemoved = ExcludedFiles.RemoveAll(p => string.IsNullOrWhiteSpace(p) || !File.Exists(p));
+        if (exRemoved > 0) changed = true;
+
+        foreach (var pl in Playlists)
+        {
+            pl.SongPaths ??= new List<string>();
+            int plRemoved = pl.SongPaths.RemoveAll(p => string.IsNullOrWhiteSpace(p) || !File.Exists(p));
+            if (plRemoved > 0) changed = true;
+        }
+
+        string onlineDir = NormalizePath(ConfigStore.OnlineDownloadsDirectory);
+        string webDavDir = NormalizePath(ConfigStore.WebDavSyncedDirectory);
+        int folderRemoved = LibraryFolders.RemoveAll(f =>
+        {
+            if (string.IsNullOrWhiteSpace(f)) return true;
+            string norm = NormalizePath(f);
+            if (norm.Equals(onlineDir, StringComparison.OrdinalIgnoreCase) ||
+                norm.Equals(webDavDir, StringComparison.OrdinalIgnoreCase))
+                return false;
+            return !Directory.Exists(f);
+        });
+        if (folderRemoved > 0) changed = true;
+
+        return changed;
+    }
 }
 
 public static class ConfigStore
@@ -177,6 +267,7 @@ public static class ConfigStore
     public static string ConfigPath => Path.Combine(DataDirectory, "config.json");
     public static string SampleMidiDirectory => Path.Combine(DataDirectory, "SampleMidis");
     public static string OnlineDownloadsDirectory => Path.Combine(DataDirectory, "OnlineDownloads");
+    public static string WebDavSyncedDirectory => Path.Combine(DataDirectory, "WebDavSynced");
     public static string PdfConvertedDirectory => Path.Combine(OnlineDownloadsDirectory, "PDF转换");
     public static string ToolsDirectory => Path.Combine(AppContext.BaseDirectory, "Tools");
 
@@ -202,6 +293,7 @@ public static class ConfigStore
 
         cfg.Hotkeys ??= new HotkeyConfig();
         cfg.Online ??= new OnlineLibraryConfig();
+        cfg.WebDav ??= new WebDavConfig();
         cfg.Online.GitHubRepos ??= new List<string>();
         cfg.Online.CustomSources ??= new List<CustomOnlineSource>();
         if (cfg.Online.CuratedReposVersion < OnlineLibraryConfig.LatestCuratedReposVersion)
@@ -229,28 +321,26 @@ public static class ConfigStore
             cfg.LibraryFolders.Add(OnlineDownloadsDirectory);
         }
 
-        if (cfg.Playlists.Count == 0)
+        Directory.CreateDirectory(WebDavSyncedDirectory);
+        if (!cfg.LibraryFolders.Contains(WebDavSyncedDirectory, StringComparer.OrdinalIgnoreCase))
         {
-            cfg.Playlists.Add(new PlaylistModel { Name = "默认歌单" });
-        }
-        if (string.IsNullOrEmpty(cfg.ActivePlaylistId) || cfg.Playlists.All(p => p.Id != cfg.ActivePlaylistId))
-        {
-            cfg.ActivePlaylistId = cfg.Playlists[0].Id;
+            cfg.LibraryFolders.Add(WebDavSyncedDirectory);
         }
 
-        // First-time sample MIDIs if user has no folders/files yet (excluding auto-added OnlineDownloads)
-        bool hasUserFolders = cfg.LibraryFolders.Any(f => !f.Equals(OnlineDownloadsDirectory, StringComparison.OrdinalIgnoreCase));
+        // Remove legacy auto-generated placeholder "默认歌单" if it was never populated with user songs
+        cfg.Playlists.RemoveAll(p => string.Equals(p.Name, "默认歌单", StringComparison.Ordinal) && (p.SongPaths == null || p.SongPaths.Count == 0));
+
+        // First-time sample MIDIs if user has no folders/files yet (excluding auto-added OnlineDownloads / WebDavSynced)
+        bool hasUserFolders = cfg.LibraryFolders.Any(f =>
+            !f.Equals(OnlineDownloadsDirectory, StringComparison.OrdinalIgnoreCase) &&
+            !f.Equals(WebDavSyncedDirectory, StringComparison.OrdinalIgnoreCase));
         if (!hasUserFolders && cfg.ImportedFiles.Count == 0)
         {
-            var samples = SampleMidiGenerator.EnsureSamples(SampleMidiDirectory);
+            SampleMidiGenerator.EnsureSamples(SampleMidiDirectory);
             cfg.LibraryFolders.Add(SampleMidiDirectory);
-            foreach (var s in samples)
-            {
-                if (!cfg.Playlists[0].SongPaths.Contains(s, StringComparer.OrdinalIgnoreCase))
-                    cfg.Playlists[0].SongPaths.Add(s);
-            }
         }
 
+        cfg.PruneMissingFiles();
         foreach (var p in cfg.CustomPresets) p.RebuildIndex();
         return cfg;
     }

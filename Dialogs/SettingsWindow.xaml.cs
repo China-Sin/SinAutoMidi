@@ -10,11 +10,14 @@ namespace MidiAutoPlayer.Dialogs;
 public partial class SettingsWindow : Window
 {
     private readonly AppConfig _config;
+    private readonly OnlineLibraryService _onlineService;
+    private readonly WebDavSyncService _webDavService;
+    private readonly IReadOnlyList<string> _knownLocalPaths;
     private readonly MidiSongData? _currentSong;
     private readonly KeyMapPreset _currentPreset;
     private readonly HashSet<int>? _enabledTrackIndices;
     private bool _isInitializing = true;
-    private int _activeTab; // 0 = Playback, 1 = Hotkeys
+    private int _activeTab; // 0 = Playback, 1 = Hotkeys, 2 = Online Sources, 3 = WebDAV
 
     public double ResultSpeed { get; private set; }
     public int ResultTranspose { get; private set; }
@@ -29,9 +32,14 @@ public partial class SettingsWindow : Window
     public int ResultSmartTransposeThresholdPercent { get; private set; }
     public bool UserModifiedTransposeInDialog { get; private set; }
     public HotkeyConfig ResultHotkeys { get; private set; } = new();
+    public bool OnlineSourcesChanged { get; private set; }
+    public bool WebDavSyncedLibrary { get; private set; }
 
     public SettingsWindow(
         AppConfig config,
+        OnlineLibraryService onlineService,
+        WebDavSyncService webDavService,
+        IReadOnlyList<string> knownLocalPaths,
         MidiSongData? currentSong,
         KeyMapPreset currentPreset,
         int currentTranspose,
@@ -41,6 +49,9 @@ public partial class SettingsWindow : Window
     {
         InitializeComponent();
         _config = config;
+        _onlineService = onlineService;
+        _webDavService = webDavService;
+        _knownLocalPaths = knownLocalPaths;
         _currentSong = currentSong;
         _currentPreset = currentPreset;
         _enabledTrackIndices = enabledTrackIndices;
@@ -76,6 +87,20 @@ public partial class SettingsWindow : Window
         // Load hotkeys
         LoadHotkeysToBoxes(_config.Hotkeys);
 
+        // Load Online sources summary & watcher toggle
+        ChkWatchBrowserDownloads.IsChecked = _config.Online.WatchBrowserDownloads;
+        RefreshOnlineSummary();
+
+        // Load WebDAV settings
+        ChkWebDavEnabled.IsChecked = _config.WebDav.Enabled;
+        TxtWebDavUrl.Text = _config.WebDav.ServerUrl;
+        TxtWebDavFolder.Text = string.IsNullOrWhiteSpace(_config.WebDav.RemoteFolder) ? "SinAutoMidi" : _config.WebDav.RemoteFolder;
+        TxtWebDavUser.Text = _config.WebDav.Username;
+        PwdWebDavPass.Password = CredentialVault.Unprotect(_config.WebDav.EncryptedPassword);
+        ChkWebDavAutoUpload.IsChecked = _config.WebDav.AutoUploadFavorites;
+        ChkWebDavAutoSyncStartup.IsChecked = _config.WebDav.AutoSyncOnStartup;
+        RefreshWebDavLastSyncText();
+
         _isInitializing = false;
         UpdateHitRateHint();
         SwitchTab(initialTab);
@@ -86,13 +111,128 @@ public partial class SettingsWindow : Window
         _activeTab = idx;
         PanelPlayback.Visibility = idx == 0 ? Visibility.Visible : Visibility.Collapsed;
         PanelHotkeys.Visibility = idx == 1 ? Visibility.Visible : Visibility.Collapsed;
+        PanelOnlineSources.Visibility = idx == 2 ? Visibility.Visible : Visibility.Collapsed;
+        PanelWebDav.Visibility = idx == 3 ? Visibility.Visible : Visibility.Collapsed;
+
         BtnTabPlayback.Style = (Style)FindResource(idx == 0 ? "PrimaryButton" : "GhostButton");
         BtnTabHotkeys.Style = (Style)FindResource(idx == 1 ? "PrimaryButton" : "GhostButton");
+        BtnTabOnline.Style = (Style)FindResource(idx == 2 ? "PrimaryButton" : "GhostButton");
+        BtnTabWebDav.Style = (Style)FindResource(idx == 3 ? "PrimaryButton" : "GhostButton");
+
+        BtnReset.Visibility = idx <= 1 ? Visibility.Visible : Visibility.Collapsed;
         BtnReset.Content = idx == 0 ? "恢复默认演奏参数" : "恢复默认热键";
     }
 
     private void BtnTabPlayback_Click(object sender, RoutedEventArgs e) => SwitchTab(0);
     private void BtnTabHotkeys_Click(object sender, RoutedEventArgs e) => SwitchTab(1);
+    private void BtnTabOnline_Click(object sender, RoutedEventArgs e) => SwitchTab(2);
+    private void BtnTabWebDav_Click(object sender, RoutedEventArgs e) => SwitchTab(3);
+
+    private void RefreshOnlineSummary()
+    {
+        bool loggedIn = !string.IsNullOrWhiteSpace(_onlineService.GetGitHubToken());
+        TxtOnlineAccountStatus.Text = loggedIn
+            ? $"GitHub 账号：已登录 (@{(string.IsNullOrWhiteSpace(_config.Online.GitHubUsername) ? "GitHub" : _config.Online.GitHubUsername)})"
+            : "GitHub 账号：未登录（内置免费源无需登录即可搜索）";
+        TxtOnlineSourcesSummary.Text = $"已订阅 {_config.Online.GitHubRepos.Count} 个 GitHub 仓库 · {_config.Online.CustomSources.Count} 个自定义曲库源";
+    }
+
+    private void BtnManageOnlineAccounts_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new OnlineAccountsWindow(_config, _onlineService) { Owner = this };
+        dlg.ShowDialog();
+        if (dlg.Changed)
+        {
+            OnlineSourcesChanged = true;
+            ChkWatchBrowserDownloads.IsChecked = _config.Online.WatchBrowserDownloads;
+            RefreshOnlineSummary();
+        }
+    }
+
+    private void RefreshWebDavLastSyncText()
+    {
+        if (DateTime.TryParse(_config.WebDav.LastSyncUtc, out var dt))
+            TxtWebDavLastSync.Text = $"上次同步：{dt.ToLocalTime():yyyy-MM-dd HH:mm:ss}";
+        else
+            TxtWebDavLastSync.Text = "上次同步：尚未同步";
+    }
+
+    private void ApplyWebDavInputsToConfig()
+    {
+        _config.WebDav.Enabled = ChkWebDavEnabled.IsChecked == true;
+        _config.WebDav.ServerUrl = TxtWebDavUrl.Text.Trim();
+        _config.WebDav.RemoteFolder = string.IsNullOrWhiteSpace(TxtWebDavFolder.Text) ? "SinAutoMidi" : TxtWebDavFolder.Text.Trim();
+        _config.WebDav.Username = TxtWebDavUser.Text.Trim();
+        _config.WebDav.EncryptedPassword = CredentialVault.Protect(PwdWebDavPass.Password);
+        _config.WebDav.AutoUploadFavorites = ChkWebDavAutoUpload.IsChecked == true;
+        _config.WebDav.AutoSyncOnStartup = ChkWebDavAutoSyncStartup.IsChecked == true;
+    }
+
+    private void SetWebDavButtonsEnabled(bool enabled)
+    {
+        BtnWebDavTest.IsEnabled = enabled;
+        BtnWebDavUploadNow.IsEnabled = enabled;
+        BtnWebDavSyncNow.IsEnabled = enabled;
+    }
+
+    private async void BtnWebDavTest_Click(object sender, RoutedEventArgs e)
+    {
+        ApplyWebDavInputsToConfig();
+        SetWebDavButtonsEnabled(false);
+        TxtWebDavStatus.Text = "正在测试 WebDAV 连接...";
+        try
+        {
+            var res = await _webDavService.TestConnectionAsync(_config.WebDav, PwdWebDavPass.Password);
+            TxtWebDavStatus.Text = res.Message;
+            if (res.Success)
+            {
+                ChkWebDavEnabled.IsChecked = true;
+                _config.WebDav.Enabled = true;
+                ConfigStore.Save(_config);
+            }
+        }
+        finally
+        {
+            SetWebDavButtonsEnabled(true);
+        }
+    }
+
+    private async void BtnWebDavUploadNow_Click(object sender, RoutedEventArgs e)
+    {
+        ApplyWebDavInputsToConfig();
+        ConfigStore.Save(_config);
+        SetWebDavButtonsEnabled(false);
+        TxtWebDavStatus.Text = "正在上传收藏夹与自定义列表到 WebDAV...";
+        try
+        {
+            var res = await _webDavService.UploadFavoritesAsync(_config);
+            TxtWebDavStatus.Text = res.Message;
+            RefreshWebDavLastSyncText();
+        }
+        finally
+        {
+            SetWebDavButtonsEnabled(true);
+        }
+    }
+
+    private async void BtnWebDavSyncNow_Click(object sender, RoutedEventArgs e)
+    {
+        ApplyWebDavInputsToConfig();
+        ConfigStore.Save(_config);
+        SetWebDavButtonsEnabled(false);
+        TxtWebDavStatus.Text = "正在双向同步 WebDAV 收藏夹...";
+        try
+        {
+            var res = await _webDavService.SyncFavoritesAsync(_config, _knownLocalPaths);
+            TxtWebDavStatus.Text = res.Message;
+            RefreshWebDavLastSyncText();
+            if (res.Success) WebDavSyncedLibrary = true;
+        }
+        finally
+        {
+            SetWebDavButtonsEnabled(true);
+        }
+    }
 
     private void SldSpeed_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
@@ -293,6 +433,14 @@ public partial class SettingsWindow : Window
             NextSong = TxtNext.Text.Trim(),
             ToggleFloatingBar = TxtFloat.Text.Trim()
         };
+
+        bool watchNow = ChkWatchBrowserDownloads.IsChecked == true;
+        if (_config.Online.WatchBrowserDownloads != watchNow)
+        {
+            _config.Online.WatchBrowserDownloads = watchNow;
+            OnlineSourcesChanged = true;
+        }
+        ApplyWebDavInputsToConfig();
 
         DialogResult = true;
         Close();

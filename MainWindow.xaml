@@ -3,8 +3,8 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Style="{StaticResource AppWindowStyle}"
         Title="SinAutoMidi · 本地 MIDI 自动弹琴助手"
-        Width="1060" Height="640"
-        MinWidth="880" MinHeight="540"
+        Width="1180" Height="660"
+        MinWidth="980" MinHeight="560"
         AllowDrop="True"
         Drop="Window_Drop"
         DragOver="Window_DragOver">
@@ -15,8 +15,8 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <!-- Top Header Bar -->
-        <Border Grid.Row="0" Style="{StaticResource CardBorder}" Padding="14,10" Margin="0,0,0,12">
+        <!-- Top Header Bar (Clean & Minimal) -->
+        <Border Grid.Row="0" Style="{StaticResource CardBorder}" Padding="14,9" Margin="0,0,0,12">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
@@ -25,7 +25,7 @@
                 </Grid.ColumnDefinitions>
 
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Image Source="pack://application:,,,/Assets/app.ico" Width="34" Height="34"
+                    <Image Source="pack://application:,,,/Assets/app.ico" Width="32" Height="32"
                            Margin="0,0,10,0" RenderOptions.BitmapScalingMode="HighQuality"/>
                     <StackPanel VerticalAlignment="Center">
                         <TextBlock Text="SinAutoMidi" FontSize="15" FontWeight="Bold"/>
@@ -36,53 +36,107 @@
                 <!-- Game Preset Selector -->
                 <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
                     <TextBlock Text="键位方案：" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,6,0"/>
-                    <ComboBox x:Name="CmbPreset" Width="255" DisplayMemberPath="Name" SelectionChanged="CmbPreset_SelectionChanged"/>
+                    <ComboBox x:Name="CmbPreset" Width="260" DisplayMemberPath="Name" SelectionChanged="CmbPreset_SelectionChanged"/>
                     <Button Content="编辑键位" Style="{StaticResource GhostButton}" Margin="6,0,0,0" Click="BtnEditPreset_Click"/>
                 </StackPanel>
 
-                <!-- Utility Buttons -->
+                <!-- Utility Buttons (Accounts & Sources moved to Settings) -->
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button x:Name="BtnAccountLogin" Content="账号登录" Style="{StaticResource GhostButton}" Margin="0,0,6,0" Click="BtnAccountLogin_Click"/>
-                    <Button x:Name="BtnSettings" Content="设置" ToolTip="演奏参数与全局热键设置" Style="{StaticResource GhostButton}" Margin="0,0,6,0" Click="BtnSettings_Click"/>
-                    <Button x:Name="BtnFloatingToggle" Content="悬浮控制条" Style="{StaticResource GhostButton}" Margin="0,0,6,0" Click="BtnFloatingToggle_Click"/>
+                    <Button x:Name="BtnSettings" Content="⚙ 设置" ToolTip="演奏参数、全局热键、账号与曲库源、WebDAV 云同步"
+                            Style="{StaticResource GhostButton}" Margin="0,0,6,0" Click="BtnSettings_Click"/>
+                    <Button x:Name="BtnFloatingToggle" Content="悬浮条" Style="{StaticResource GhostButton}" Margin="0,0,6,0" Click="BtnFloatingToggle_Click"/>
                     <Button x:Name="BtnThemeToggle" Content="浅色" Style="{StaticResource GhostButton}" Click="BtnThemeToggle_Click"/>
                 </StackPanel>
             </Grid>
         </Border>
 
-        <!-- Main 2-Column Content -->
+        <!-- Main 3-Column Content: Sidebar Menu | Library Content | Playback & Tracks -->
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="410" MinWidth="340"/>
+                <ColumnDefinition Width="196" MinWidth="172"/>
                 <ColumnDefinition Width="12"/>
-                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="*" MinWidth="340"/>
+                <ColumnDefinition Width="12"/>
+                <ColumnDefinition Width="400" MinWidth="360"/>
             </Grid.ColumnDefinitions>
 
-            <!-- LEFT: Local Library / Favorites / Online Library (Active Playback Queue) -->
-            <Border Grid.Column="0" Style="{StaticResource CardBorder}">
+            <!-- COLUMN 0: Left Sidebar Menu -->
+            <Border Grid.Column="0" Style="{StaticResource CardBorder}" Padding="10,12">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel>
+                        <!-- Section 1: Local Library & Custom Lists -->
+                        <Grid Margin="6,0,4,6">
+                            <TextBlock Text="本地曲库" FontSize="11.5" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                            <Button x:Name="BtnNewPlaylist" Content="＋" ToolTip="新建自定义曲库列表"
+                                    HorizontalAlignment="Right" Style="{StaticResource CompactIconButton}"
+                                    Padding="5,1" MinWidth="24" MinHeight="22" FontSize="12"
+                                    Click="BtnNewPlaylist_Click"/>
+                        </Grid>
+
+                        <Button x:Name="NavLocalDefault" Style="{StaticResource NavButtonActive}" Margin="0,0,0,2" Click="NavLocalDefault_Click">
+                            <Grid>
+                                <TextBlock Text="🎵  默认" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="TxtNavDefaultCount" Text="0" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                           FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            </Grid>
+                        </Button>
+
+                        <Button x:Name="NavFavorites" Style="{StaticResource NavButton}" Margin="0,0,0,2" Click="NavFavorites_Click">
+                            <Grid>
+                                <TextBlock Text="★  收藏夹" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="TxtNavFavCount" Text="0" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                           FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            </Grid>
+                        </Button>
+
+                        <!-- Dynamic Custom Playlists -->
+                        <ItemsControl x:Name="NavCustomPlaylists" Margin="0,2,0,0">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Style="{Binding ButtonStyle}" Margin="0,0,0,2" Tag="{Binding Id}" Click="NavCustomPlaylist_Click">
+                                        <Button.ContextMenu>
+                                            <ContextMenu>
+                                                <MenuItem Header="重命名列表" Tag="{Binding Id}" Click="MenuRenamePlaylist_Click"/>
+                                                <MenuItem Header="删除列表" Tag="{Binding Id}" Click="MenuDeletePlaylist_Click"/>
+                                            </ContextMenu>
+                                        </Button.ContextMenu>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{Binding DisplayLabel}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding Count}" VerticalAlignment="Center"
+                                                       Margin="6,0,0,0" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                        </Grid>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <Border Height="1" Background="{DynamicResource BorderBrushSubtle}" Margin="6,12,6,12"/>
+
+                        <!-- Section 2: Sheet Search & Import -->
+                        <TextBlock Text="曲谱搜索" FontSize="11.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextSecondaryBrush}" Margin="6,0,4,6"/>
+
+                        <Button x:Name="NavOnline" Style="{StaticResource NavButton}" Margin="0,0,0,2" Click="NavOnline_Click">
+                            <TextBlock Text="🌐  在线曲库" VerticalAlignment="Center"/>
+                        </Button>
+
+                        <Button x:Name="NavAddScore" Style="{StaticResource NavButton}" Margin="0,0,0,2" Click="NavAddScore_Click">
+                            <TextBlock Text="➕  添加曲谱" VerticalAlignment="Center"/>
+                        </Button>
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+
+            <!-- COLUMN 1: Middle Library / Online / Add Score Workspace -->
+            <Border Grid.Column="2" Style="{StaticResource CardBorder}">
                 <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*"/>
-                    </Grid.RowDefinitions>
-
-                    <!-- Switcher: Local Library vs Favorites vs Online Library -->
-                    <Grid Grid.Row="0" Margin="0,0,0,10">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Orientation="Horizontal">
-                            <Button x:Name="BtnTabLocal" Content="本地曲库" Style="{StaticResource PrimaryButton}" Padding="9,5" Margin="0,0,5,0" Click="BtnTabLocal_Click"/>
-                            <Button x:Name="BtnTabFavorites" Content="★ 收藏夹" Style="{StaticResource GhostButton}" Padding="9,5" Margin="0,0,5,0" Click="BtnTabFavorites_Click"/>
-                            <Button x:Name="BtnTabOnline" Content="在线曲库" Style="{StaticResource GhostButton}" Padding="9,5" Click="BtnTabOnline_Click"/>
-                        </StackPanel>
-                        <TextBlock x:Name="TxtLibraryCount" Grid.Column="1" Text="0 首" HorizontalAlignment="Right"
-                                   Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" VerticalAlignment="Center"/>
-                    </Grid>
-
-                    <!-- LOCAL LIBRARY PANEL -->
-                    <Grid x:Name="PanelLocalLibrary" Grid.Row="1">
+                    <!-- VIEW A: Local Default / Favorites / Custom Playlist -->
+                    <Grid x:Name="PanelSongList">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
@@ -91,17 +145,43 @@
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
 
-                        <Grid Grid.Row="0" Margin="0,0,0,8">
-                            <StackPanel Orientation="Horizontal">
-                                <Button Content="导入目录" Style="{StaticResource PrimaryButton}" Padding="8,5" Margin="0,0,5,0" Click="BtnImportFolder_Click"/>
-                                <Button Content="添加曲谱" ToolTip="添加 .mid / .mxl / 五线谱 .pdf" Style="{StaticResource GhostButton}" Padding="8,5" Margin="0,0,5,0" Click="BtnImportFiles_Click"/>
-                                <Button x:Name="BtnImportPdf" Content="PDF转MIDI" ToolTip="直接导入五线谱 PDF / 图片 / MusicXML 并转为多轨 MIDI" Style="{StaticResource GhostButton}" Padding="8,5" Margin="0,0,5,0" Click="BtnImportPdf_Click"/>
-                                <Button Content="刷新" Style="{StaticResource GhostButton}" Padding="8,5" Click="BtnRefreshLibrary_Click"/>
+                        <!-- View Header + Contextual Actions -->
+                        <Grid Grid.Row="0" Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock x:Name="TxtViewTitle" Text="默认曲库" FontSize="15" FontWeight="Bold" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="TxtViewCount" Text="0 首" FontSize="12"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="8,2,0,0"/>
                             </StackPanel>
-                            <Button x:Name="BtnBatchMode" Content="多选" HorizontalAlignment="Right" ToolTip="进入多选模式批量移出或删除本地文件（平时也可按住 Ctrl/Shift 多选后右键）"
-                                    Style="{StaticResource GhostButton}" Padding="9,5" Click="BtnBatchMode_Click"/>
+
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <!-- Favorites WebDAV Actions -->
+                                <Button x:Name="BtnUploadFavorites" Content="☁ 上传收藏" ToolTip="手动将收藏夹及自定义列表上传至 WebDAV"
+                                        Style="{StaticResource PrimaryButton}" Padding="9,4" FontSize="12" Margin="0,0,6,0"
+                                        Visibility="Collapsed" Click="BtnUploadFavorites_Click"/>
+                                <Button x:Name="BtnSyncFavorites" Content="🔄 同步" ToolTip="从 WebDAV 拉取并双向同步收藏夹"
+                                        Style="{StaticResource GhostButton}" Padding="9,4" FontSize="12" Margin="0,0,6,0"
+                                        Visibility="Collapsed" Click="BtnSyncFavorites_Click"/>
+                                <Button x:Name="BtnClearFavorites" Content="清空" ToolTip="清空收藏夹（不删本地文件）"
+                                        Style="{StaticResource GhostButton}" Padding="8,4" FontSize="12" Margin="0,0,6,0"
+                                        Visibility="Collapsed" Click="BtnClearFavorites_Click"/>
+
+                                <!-- Custom Playlist Actions -->
+                                <Button x:Name="BtnRenameCurrentPlaylist" Content="重命名" Style="{StaticResource GhostButton}"
+                                        Padding="8,4" FontSize="12" Margin="0,0,6,0" Visibility="Collapsed" Click="BtnRenameCurrentPlaylist_Click"/>
+
+                                <!-- Default / Playlist Common Actions -->
+                                <Button x:Name="BtnRefreshLibrary" Content="刷新" Style="{StaticResource GhostButton}"
+                                        Padding="8,4" FontSize="12" Margin="0,0,6,0" Click="BtnRefreshLibrary_Click"/>
+                                <Button x:Name="BtnBatchMode" Content="多选" ToolTip="进入多选模式批量管理曲谱"
+                                        Style="{StaticResource GhostButton}" Padding="9,4" FontSize="12" Click="BtnBatchMode_Click"/>
+                            </StackPanel>
                         </Grid>
 
+                        <!-- Search Box -->
                         <Grid Grid.Row="1" Margin="0,0,0,8">
                             <TextBox x:Name="TxtSearch" TextChanged="TxtSearch_TextChanged"/>
                             <TextBlock x:Name="TxtSearchPlaceholder" Text="搜索曲名...（支持拖入 .mid / 五线谱 .pdf / .mxl）"
@@ -120,93 +200,31 @@
                                     <TextBlock x:Name="TxtBatchCount" Text="已选 0 首" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
                                 </StackPanel>
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                                    <Button Content="移出" ToolTip="批量从曲库移除（保留本地文件）" Style="{StaticResource GhostButton}" Padding="8,3" FontSize="11.5" Margin="0,0,5,0" Click="BtnBatchRemove_Click"/>
+                                    <Button x:Name="BtnBatchRemove" Content="移出" ToolTip="从当前列表/曲库移除（保留本地文件）" Style="{StaticResource GhostButton}" Padding="8,3" FontSize="11.5" Margin="0,0,5,0" Click="BtnBatchRemove_Click"/>
                                     <Button Content="删文件" ToolTip="批量永久删除本地 .mid 文件" Style="{StaticResource DangerButton}" Padding="8,3" FontSize="11.5" Click="BtnBatchDelete_Click"/>
                                 </StackPanel>
                             </Grid>
                         </Border>
 
-                        <ListBox x:Name="LstLibrary" Grid.Row="3" SelectionMode="Extended"
-                                 MouseDoubleClick="LstLibrary_MouseDoubleClick"
-                                 SelectionChanged="LstLibrary_SelectionChanged">
-                            <ListBox.ItemTemplate>
-                                <DataTemplate>
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto"/>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <CheckBox Grid.Column="0" IsChecked="{Binding IsBatchChecked, Mode=TwoWay}"
-                                                  Visibility="{Binding BatchCheckVisibility}"
-                                                  VerticalAlignment="Center" Margin="0,0,8,0"
-                                                  Checked="BatchCheck_Changed" Unchecked="BatchCheck_Changed"/>
-                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding Title}" FontWeight="Medium" TextTrimming="CharacterEllipsis"/>
-                                            <TextBlock FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}">
-                                                <Run Text="{Binding DurationText, Mode=OneWay}"/>
-                                                <Run Text=" · "/>
-                                                <Run Text="{Binding TrackCount, Mode=OneWay}"/>
-                                                <Run Text=" 轨 · "/>
-                                                <Run Text="{Binding NoteCount, Mode=OneWay}"/>
-                                                <Run Text=" 音符"/>
-                                            </TextBlock>
-                                        </StackPanel>
-                                        <Button Grid.Column="2" Content="{Binding FavoriteIcon}" ToolTip="{Binding FavoriteTooltip}"
-                                                Style="{StaticResource FavoriteStarButton}" Margin="6,0,0,0"
-                                                Tag="{Binding FilePath}" Click="BtnToggleFavorite_Click"/>
-                                    </Grid>
-                                </DataTemplate>
-                            </ListBox.ItemTemplate>
-                            <ListBox.ContextMenu>
-                                <ContextMenu>
-                                    <MenuItem Header="加载并播放" Click="MenuLibraryPlay_Click"/>
-                                    <MenuItem Header="收藏 / 取消收藏" Click="MenuLibraryToggleFavorite_Click"/>
-                                    <MenuItem Header="打开所在文件夹" Click="MenuLibraryOpenFolder_Click"/>
-                                    <Separator/>
-                                    <MenuItem Header="从曲库移除所选（保留文件）" Click="MenuLibraryRemove_Click"/>
-                                    <MenuItem Header="删除所选本地文件..." Click="MenuLibraryDeleteFile_Click"/>
-                                </ContextMenu>
-                            </ListBox.ContextMenu>
-                        </ListBox>
-
-                        <TextBlock Grid.Row="4" Text="提示：双击演奏；按住 Ctrl/Shift 或点「多选」可批量删除"
-                                   FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,8,0,0"/>
-                    </Grid>
-
-                    <!-- FAVORITES PANEL -->
-                    <Grid x:Name="PanelFavorites" Grid.Row="1" Visibility="Collapsed">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="*"/>
-                            <RowDefinition Height="Auto"/>
-                        </Grid.RowDefinitions>
-
-                        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
-                            <Button x:Name="BtnPlayFavorites" Content="▶ 播放收藏" Style="{StaticResource PrimaryButton}" Padding="10,5" Margin="0,0,6,0" Click="BtnPlayFavorites_Click"/>
-                            <Button Content="清空收藏" Style="{StaticResource GhostButton}" Padding="10,5" Click="BtnClearFavorites_Click"/>
-                        </StackPanel>
-
-                        <Grid Grid.Row="1" Margin="0,0,0,8">
-                            <TextBox x:Name="TxtFavSearch" TextChanged="TxtFavSearch_TextChanged"/>
-                            <TextBlock x:Name="TxtFavSearchPlaceholder" Text="搜索已收藏的曲名..."
-                                       Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12"
-                                       Margin="11,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
-                        </Grid>
-
-                        <Grid Grid.Row="2">
-                            <ListBox x:Name="LstFavorites"
-                                     MouseDoubleClick="LstFavorites_MouseDoubleClick"
-                                     SelectionChanged="LstFavorites_SelectionChanged">
+                        <!-- Song ListBox -->
+                        <Grid Grid.Row="3">
+                            <ListBox x:Name="LstLibrary" SelectionMode="Extended"
+                                     MouseDoubleClick="LstLibrary_MouseDoubleClick"
+                                     SelectionChanged="LstLibrary_SelectionChanged"
+                                     ContextMenuOpening="LstLibrary_ContextMenuOpening">
                                 <ListBox.ItemTemplate>
                                     <DataTemplate>
                                         <Grid>
                                             <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
                                                 <ColumnDefinition Width="*"/>
                                                 <ColumnDefinition Width="Auto"/>
                                             </Grid.ColumnDefinitions>
-                                            <StackPanel VerticalAlignment="Center">
+                                            <CheckBox Grid.Column="0" IsChecked="{Binding IsBatchChecked, Mode=TwoWay}"
+                                                      Visibility="{Binding BatchCheckVisibility}"
+                                                      VerticalAlignment="Center" Margin="0,0,8,0"
+                                                      Checked="BatchCheck_Changed" Unchecked="BatchCheck_Changed"/>
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                                 <TextBlock Text="{Binding Title}" FontWeight="Medium" TextTrimming="CharacterEllipsis"/>
                                                 <TextBlock FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}">
                                                     <Run Text="{Binding DurationText, Mode=OneWay}"/>
@@ -217,37 +235,42 @@
                                                     <Run Text=" 音符"/>
                                                 </TextBlock>
                                             </StackPanel>
-                                            <Button Grid.Column="1" Content="{Binding FavoriteIcon}" ToolTip="取消收藏"
+                                            <Button Grid.Column="2" Content="{Binding FavoriteIcon}" ToolTip="{Binding FavoriteTooltip}"
                                                     Style="{StaticResource FavoriteStarButton}" Margin="6,0,0,0"
                                                     Tag="{Binding FilePath}" Click="BtnToggleFavorite_Click"/>
                                         </Grid>
                                     </DataTemplate>
                                 </ListBox.ItemTemplate>
                                 <ListBox.ContextMenu>
-                                    <ContextMenu>
-                                        <MenuItem Header="加载并播放" Click="MenuFavPlay_Click"/>
-                                        <MenuItem Header="打开所在文件夹" Click="MenuFavOpenFolder_Click"/>
+                                    <ContextMenu x:Name="CtxLibraryMenu">
+                                        <MenuItem Header="加载并播放" Click="MenuLibraryPlay_Click"/>
+                                        <MenuItem Header="收藏 / 取消收藏" Click="MenuLibraryToggleFavorite_Click"/>
+                                        <MenuItem x:Name="MenuAddToPlaylist" Header="添加到列表"/>
+                                        <MenuItem Header="打开所在文件夹" Click="MenuLibraryOpenFolder_Click"/>
                                         <Separator/>
-                                        <MenuItem Header="取消收藏" Click="MenuFavRemove_Click"/>
+                                        <MenuItem x:Name="MenuRemoveFromCurrentList" Header="从当前列表移除" Visibility="Collapsed" Click="MenuRemoveFromCurrentList_Click"/>
+                                        <MenuItem Header="从曲库移除所选（保留文件）" Click="MenuLibraryRemove_Click"/>
+                                        <MenuItem Header="删除所选本地文件..." Click="MenuLibraryDeleteFile_Click"/>
                                     </ContextMenu>
                                 </ListBox.ContextMenu>
                             </ListBox>
 
-                            <TextBlock x:Name="TxtFavoritesEmpty"
-                                       Text="还没有收藏的曲谱&#x0a;在本地曲库、在线曲库或播放栏点击 ☆ 即可收藏"
+                            <TextBlock x:Name="TxtSongListEmpty" Text=""
                                        TextAlignment="Center" TextWrapping="Wrap"
-                                       Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12"
-                                       HorizontalAlignment="Center" VerticalAlignment="Center" Margin="20"
-                                       IsHitTestVisible="False"/>
+                                       Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12.5"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24"
+                                       IsHitTestVisible="False" Visibility="Collapsed"/>
                         </Grid>
 
-                        <TextBlock Grid.Row="3" Text="提示：在此页按上下曲 / 列表循环将按收藏夹顺序切换"
+                        <TextBlock x:Name="TxtListFooterHint" Grid.Row="4"
+                                   Text="提示：双击演奏；右键曲目可添加到自定义列表或删除本地文件"
                                    FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,8,0,0"/>
                     </Grid>
 
-                    <!-- ONLINE LIBRARY PANEL -->
-                    <Grid x:Name="PanelOnlineLibrary" Grid.Row="1" Visibility="Collapsed">
+                    <!-- VIEW B: Online Library (Normal Search Page) -->
+                    <Grid x:Name="PanelOnlineLibrary" Visibility="Collapsed">
                         <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="*"/>
@@ -255,19 +278,17 @@
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
 
-                        <!-- Online Source Selector -->
-                        <Grid Grid.Row="0" Margin="0,0,0,8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <ComboBox x:Name="CmbOnlineSource" SelectionChanged="CmbOnlineSource_SelectionChanged"/>
-                            <Button Grid.Column="1" Content="源/登录" ToolTip="管理 GitHub 登录、自定义曲库源和免费站自动入库"
-                                    Style="{StaticResource GhostButton}" Padding="9,5" Margin="6,0,0,0" Click="BtnAccountLogin_Click"/>
+                        <Grid Grid.Row="0" Margin="0,0,0,10">
+                            <TextBlock Text="在线曲库" FontSize="15" FontWeight="Bold" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="TxtOnlineCount" Text="0 首" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                       FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"/>
                         </Grid>
 
+                        <!-- Online Source Selector (Account/Source mgmt moved to Settings) -->
+                        <ComboBox x:Name="CmbOnlineSource" Grid.Row="1" Margin="0,0,0,8" SelectionChanged="CmbOnlineSource_SelectionChanged"/>
+
                         <!-- Online Search Bar -->
-                        <Grid Grid.Row="1" Margin="0,0,0,8">
+                        <Grid Grid.Row="2" Margin="0,0,0,8">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
@@ -283,8 +304,8 @@
                             <Button x:Name="BtnOnlineRefresh" Grid.Column="2" Content="刷新" ToolTip="强制刷新当前曲库" Style="{StaticResource GhostButton}" Padding="8,5" Margin="5,0,0,0" Click="BtnOnlineRefresh_Click"/>
                         </Grid>
 
-                        <!-- Online Results List (Zero-Scrollbar Paginated) + Prominent Empty/Error State -->
-                        <Grid Grid.Row="2">
+                        <!-- Online Results List -->
+                        <Grid Grid.Row="3">
                             <ListBox x:Name="LstOnline"
                                      ScrollViewer.VerticalScrollBarVisibility="Disabled"
                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
@@ -313,7 +334,6 @@
                                 </ListBox.ItemTemplate>
                             </ListBox>
 
-                            <!-- Prominent Centered Empty / Loading / Error Card -->
                             <Border x:Name="PanelOnlineEmpty" Visibility="Collapsed"
                                     VerticalAlignment="Center" HorizontalAlignment="Stretch"
                                     Margin="10,12" Padding="14,12" CornerRadius="10"
@@ -329,8 +349,6 @@
                                             Style="{StaticResource PrimaryButton}" Padding="12,5" FontSize="12"
                                             HorizontalAlignment="Center" Margin="0,10,0,0"
                                             Click="BtnOnlineSwitchAll_Click" Visibility="Collapsed"/>
-
-                                    <!-- Bilibili Free Fallback -->
                                     <StackPanel x:Name="PanelEmptyFallbacks" Visibility="Collapsed" Margin="0,10,0,0">
                                         <Button x:Name="BtnEmptyBilibili" Content="去 B 站搜 MIDI（免费 · UP 主分享）"
                                                 Style="{StaticResource PrimaryButton}" Padding="10,5" FontSize="12"
@@ -341,7 +359,7 @@
                         </Grid>
 
                         <!-- Pagination Bar -->
-                        <Grid x:Name="PanelOnlinePagination" Grid.Row="3" Margin="0,6,0,0" Visibility="Collapsed">
+                        <Grid x:Name="PanelOnlinePagination" Grid.Row="4" Margin="0,6,0,0" Visibility="Collapsed">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="Auto"/>
@@ -358,25 +376,121 @@
                             <Button x:Name="BtnOnlineLast" Grid.Column="4" Content="»" ToolTip="末页" Style="{StaticResource GhostButton}" Padding="8,3" FontSize="12" Click="BtnOnlineLast_Click"/>
                         </Grid>
 
-                        <!-- Bilibili Quick Search + Auto-Import Toggle -->
-                        <Grid Grid.Row="4" Margin="0,8,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <Button x:Name="BtnSearchBilibili" Content="去 B 站搜 MIDI" ToolTip="免费 · 去 B 站搜索当前关键词的 MIDI 分享（下载后可自动入库）"
+                        <!-- Footer -->
+                        <Grid Grid.Row="5" Margin="0,8,0,0">
+                            <Button x:Name="BtnSearchBilibili" Content="去 B 站搜 MIDI" HorizontalAlignment="Left"
+                                    ToolTip="免费 · 去 B 站搜索当前关键词的 MIDI 分享"
                                     Style="{StaticResource GhostButton}" Padding="10,3" FontSize="11" Click="BtnSearchBilibili_Click"/>
-                            <Button x:Name="BtnWatcherToggle" Grid.Column="1" Content="浏览器下载自动入库: 开"
-                                    ToolTip="开启后，你在浏览器（Chrome/Edge）从任意网站下载的 .mid 文件会自动导入「本地曲库」，免去手动添加。点击可直接开关。"
-                                    Style="{StaticResource GhostButton}" Padding="8,3" FontSize="11"
-                                    HorizontalAlignment="Right" Click="BtnWatcherToggle_Click"/>
+                            <TextBlock Text="账号与曲库源可在右上角「⚙ 设置」中管理" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                       FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        </Grid>
+                    </Grid>
+
+                    <!-- VIEW C: Add Score (Import Folder / Files / PDF to MIDI) -->
+                    <Grid x:Name="PanelAddScore" Visibility="Collapsed">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+
+                        <TextBlock Grid.Row="0" Text="添加曲谱" FontSize="15" FontWeight="Bold" Margin="0,0,0,12"/>
+
+                        <StackPanel Grid.Row="1">
+                            <!-- Card 1: Import Folder -->
+                            <Border Background="{DynamicResource SurfaceAltBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}"
+                                    BorderThickness="1" CornerRadius="9" Padding="14,12" Margin="0,0,0,10">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="📁 导入本地曲谱目录" FontWeight="SemiBold" FontSize="13.5"/>
+                                        <TextBlock Text="扫描并持续监听文件夹中的 .mid / .midi 文件，删除或新增时自动同步"
+                                                   FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                    <Button Grid.Column="1" Content="导入目录" Style="{StaticResource PrimaryButton}"
+                                            VerticalAlignment="Center" Margin="12,0,0,0" Click="BtnImportFolder_Click"/>
+                                </Grid>
+                            </Border>
+
+                            <!-- Card 2: Import Files -->
+                            <Border Background="{DynamicResource SurfaceAltBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}"
+                                    BorderThickness="1" CornerRadius="9" Padding="14,12" Margin="0,0,0,10">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="🎵 添加单个 / 多个曲谱文件" FontWeight="SemiBold" FontSize="13.5"/>
+                                        <TextBlock Text="支持 .mid / .midi / MusicXML (.mxl) / 五线谱 .pdf，也可直接拖入窗口"
+                                                   FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                    <Button Grid.Column="1" Content="选择文件" Style="{StaticResource GhostButton}"
+                                            VerticalAlignment="Center" Margin="12,0,0,0" Click="BtnImportFiles_Click"/>
+                                </Grid>
+                            </Border>
+
+                            <!-- Card 3: PDF to MIDI -->
+                            <Border Background="{DynamicResource SurfaceAltBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}"
+                                    BorderThickness="1" CornerRadius="9" Padding="14,12" Margin="0,0,0,12">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="📄 PDF / 图片 / MusicXML 转 MIDI" FontWeight="SemiBold" FontSize="13.5"/>
+                                        <TextBlock Text="自动识别五线谱 PDF、乐谱图片或 MusicXML 并转换为多轨 MIDI 入库"
+                                                   FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                    <Button Grid.Column="1" Content="PDF转MIDI" Style="{StaticResource GhostButton}"
+                                            VerticalAlignment="Center" Margin="12,0,0,0" Click="BtnImportPdf_Click"/>
+                                </Grid>
+                            </Border>
+
+                            <CheckBox x:Name="ChkAddPageWatcher"
+                                      Content="开启「浏览器下载自动入库」（Chrome / Edge 下载 .mid 自动导入）"
+                                      Margin="2,0,0,12" Checked="ChkAddPageWatcher_Changed" Unchecked="ChkAddPageWatcher_Changed"/>
+                        </StackPanel>
+
+                        <!-- Watched Folders List -->
+                        <Grid Grid.Row="2">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+                            <TextBlock Text="已导入的本地曲库目录" FontSize="12" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextSecondaryBrush}" Margin="2,0,0,6"/>
+                            <ListBox x:Name="LstWatchedFolders" Grid.Row="1">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{Binding}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding}"/>
+                                            <Button Grid.Column="1" Content="移除" Style="{StaticResource GhostButton}"
+                                                    Padding="8,2" FontSize="11" Margin="8,0,0,0"
+                                                    Tag="{Binding}" Click="BtnRemoveFolder_Click"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                            <TextBlock x:Name="TxtWatchedFoldersEmpty" Grid.Row="1"
+                                       Text="尚未添加自定义本地目录（内置下载目录与同步目录会自动扫描）"
+                                       FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"/>
                         </Grid>
                     </Grid>
                 </Grid>
             </Border>
 
-            <!-- RIGHT: Playback Card + Current Song Tracks -->
-            <Grid Grid.Column="2">
+            <!-- COLUMN 2: Right Playback Card + Current Song Tracks -->
+            <Grid Grid.Column="4">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
@@ -402,79 +516,75 @@
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
                             <StackPanel>
-                                <TextBlock x:Name="TxtCurrentTitle" Text="未选择曲谱" FontSize="18" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
-                                <TextBlock x:Name="TxtCurrentMeta" Text="请在左侧目录中选择一首 .mid 曲谱"
+                                <TextBlock x:Name="TxtCurrentTitle" Text="未选择曲谱" FontSize="17" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock x:Name="TxtCurrentMeta" Text="请在左侧曲库中选择一首 .mid 曲谱"
                                            FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0"/>
                             </StackPanel>
                             <Border x:Name="MainKeysBadge" Grid.Column="1" Background="{DynamicResource AccentSoftBrush}"
-                                    CornerRadius="7" Padding="10,4" Margin="8,0,0,0" VerticalAlignment="Center" Visibility="Collapsed">
-                                <TextBlock x:Name="TxtMainActiveKeys" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}"/>
+                                    CornerRadius="7" Padding="9,4" Margin="8,0,0,0" VerticalAlignment="Center" Visibility="Collapsed">
+                                <TextBlock x:Name="TxtMainActiveKeys" FontSize="12.5" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}"/>
                             </Border>
                             <Button x:Name="BtnFavoriteCurrent" Grid.Column="2" Content="☆" ToolTip="收藏 / 取消收藏当前曲谱"
                                     Style="{StaticResource CompactIconButton}" FontSize="15" Padding="8,3" Margin="8,0,0,0"
                                     VerticalAlignment="Center" Click="BtnFavoriteCurrent_Click"/>
                         </Grid>
 
-                        <!-- Dedicated Exact Hit Rate & Smart Transpose Row -->
+                        <!-- Exact Hit Rate & Smart Transpose Row -->
                         <Border x:Name="HitRateBanner" Grid.Row="1"
                                 Background="{DynamicResource SurfaceAltBrush}"
                                 BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1"
-                                CornerRadius="8" Padding="10,6" Margin="0,0,0,8" Visibility="Collapsed">
+                                CornerRadius="8" Padding="9,6" Margin="0,0,0,8" Visibility="Collapsed">
                             <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-
-                                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                    <TextBlock Text="当前键位精确命中率 " FontSize="12"
-                                               Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
-                                    <TextBlock x:Name="TxtHitRatePercent" Text="100.0%" FontSize="13.5" FontWeight="Bold"
-                                               Foreground="{DynamicResource SuccessBrush}" VerticalAlignment="Center"/>
-                                    <Border x:Name="BadgeTransposeState" Background="{DynamicResource AccentSoftBrush}"
-                                            CornerRadius="5" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center" Visibility="Collapsed">
-                                        <TextBlock x:Name="TxtTransposeState" FontSize="11" FontWeight="SemiBold"
-                                                   Foreground="{DynamicResource AccentBrush}"/>
-                                    </Border>
-                                </StackPanel>
-
-                                <TextBlock x:Name="TxtHitRateSuggestion" Grid.Column="1"
-                                           FontSize="12" VerticalAlignment="Center" HorizontalAlignment="Right"
-                                           Margin="10,0,8,0" TextTrimming="CharacterEllipsis"/>
-
-                                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                                    <Button x:Name="BtnResetTranspose" Content="还原原调" Style="{StaticResource GhostButton}"
-                                            Padding="8,3" FontSize="11.5" Margin="0,0,6,0" Visibility="Collapsed"
-                                            ToolTip="将移调和八度偏移恢复为 0" Click="BtnResetTranspose_Click"/>
-                                    <Button x:Name="BtnQuickSmartTranspose" Content="⚡ 智能移调" Style="{StaticResource GhostButton}"
-                                            Padding="10,3" FontSize="12"
-                                            ToolTip="自动计算当前游戏键位下精确命中率最高的移调与八度"
-                                            Click="BtnQuickSmartTranspose_Click"/>
-                                </StackPanel>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                <Grid Grid.Row="0">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="命中率 " FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="TxtHitRatePercent" Text="100.0%" FontSize="13.5" FontWeight="Bold"
+                                                   Foreground="{DynamicResource SuccessBrush}" VerticalAlignment="Center"/>
+                                        <Border x:Name="BadgeTransposeState" Background="{DynamicResource AccentSoftBrush}"
+                                                CornerRadius="5" Padding="6,1" Margin="6,0,0,0" VerticalAlignment="Center" Visibility="Collapsed">
+                                            <TextBlock x:Name="TxtTransposeState" FontSize="11" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource AccentBrush}"/>
+                                        </Border>
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                        <Button x:Name="BtnResetTranspose" Content="还原" Style="{StaticResource GhostButton}"
+                                                Padding="7,2" FontSize="11" Margin="0,0,5,0" Visibility="Collapsed"
+                                                ToolTip="将移调和八度偏移恢复为 0" Click="BtnResetTranspose_Click"/>
+                                        <Button x:Name="BtnQuickSmartTranspose" Content="⚡ 智能移调" Style="{StaticResource GhostButton}"
+                                                Padding="8,2" FontSize="11.5"
+                                                ToolTip="自动计算当前游戏键位下精确命中率最高的移调与八度"
+                                                Click="BtnQuickSmartTranspose_Click"/>
+                                    </StackPanel>
+                                </Grid>
+                                <TextBlock x:Name="TxtHitRateSuggestion" Grid.Row="1"
+                                           FontSize="11.5" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
                             </Grid>
                         </Border>
 
                         <!-- Countdown Banner -->
                         <Border x:Name="CountdownBanner" Grid.Row="2" Background="#33F59E0B" BorderBrush="{DynamicResource WarningBrush}"
                                 BorderThickness="1" CornerRadius="7" Padding="10,6" Margin="0,0,0,8" Visibility="Collapsed">
-                            <TextBlock x:Name="TxtCountdownBanner" Foreground="{DynamicResource WarningBrush}" FontWeight="SemiBold" FontSize="13"/>
+                            <TextBlock x:Name="TxtCountdownBanner" Foreground="{DynamicResource WarningBrush}" FontWeight="SemiBold" FontSize="12.5" TextWrapping="Wrap"/>
                         </Border>
 
                         <!-- Progress Slider -->
-                        <Grid Grid.Row="3" Margin="0,4,0,12">
+                        <Grid Grid.Row="3" Margin="0,4,0,10">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="46"/>
+                                <ColumnDefinition Width="42"/>
                                 <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="46"/>
+                                <ColumnDefinition Width="42"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="TxtTimeCurrent" Text="00:00" FontSize="12"
+                            <TextBlock x:Name="TxtTimeCurrent" Text="00:00" FontSize="11.5"
                                        Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
                             <Slider x:Name="SldProgress" Grid.Column="1" Minimum="0" Maximum="100" Value="0"
                                     VerticalAlignment="Center" Margin="6,0"
                                     PreviewMouseLeftButtonDown="SldProgress_PreviewMouseLeftButtonDown"
                                     PreviewMouseLeftButtonUp="SldProgress_PreviewMouseLeftButtonUp"/>
-                            <TextBlock x:Name="TxtTimeTotal" Grid.Column="2" Text="00:00" FontSize="12"
+                            <TextBlock x:Name="TxtTimeTotal" Grid.Column="2" Text="00:00" FontSize="11.5"
                                        HorizontalAlignment="Right" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
                         </Grid>
 
@@ -487,30 +597,22 @@
                             </Grid.ColumnDefinitions>
 
                             <StackPanel Orientation="Horizontal">
-                                <Button Content="⏮ 上一首" Style="{StaticResource GhostButton}" Margin="0,0,8,0" Click="BtnPrev_Click"/>
+                                <Button Content="⏮" ToolTip="上一首" Style="{StaticResource CompactIconButton}" Margin="0,0,6,0" Click="BtnPrev_Click"/>
                                 <Button x:Name="BtnPlayPause" Content="▶ 开始演奏" Style="{StaticResource PrimaryButton}"
-                                        MinWidth="118" Margin="0,0,8,0" Click="BtnPlayPause_Click"/>
-                                <Button Content="⏹ 急停释放" Style="{StaticResource DangerButton}" Margin="0,0,8,0" Click="BtnStop_Click"/>
-                                <Button Content="⏭ 下一首" Style="{StaticResource GhostButton}" Click="BtnNext_Click"/>
+                                        MinWidth="104" Padding="10,6" Margin="0,0,6,0" Click="BtnPlayPause_Click"/>
+                                <Button Content="⏹ 急停" ToolTip="急停并释放全部按键" Style="{StaticResource DangerButton}" Padding="9,6" Margin="0,0,6,0" Click="BtnStop_Click"/>
+                                <Button Content="⏭" ToolTip="下一首" Style="{StaticResource CompactIconButton}" Click="BtnNext_Click"/>
                             </StackPanel>
 
-                            <Button x:Name="BtnRepeatMode" Grid.Column="2" Content="🔁 列表循环"
+                            <Button x:Name="BtnRepeatMode" Grid.Column="2" Content="⟲ 列表循环" Padding="8,6" FontSize="12"
                                     Style="{StaticResource GhostButton}" Click="BtnRepeatMode_Click"/>
                         </Grid>
 
                         <!-- Compact Active Playback Parameters Summary -->
                         <Border Grid.Row="5" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="0,1,0,0"
-                                Margin="0,12,0,0" Padding="0,10,0,0">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <TextBlock x:Name="TxtParamsSummary" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"
-                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                                <Button Grid.Column="1" Content="调整演奏参数" Style="{StaticResource GhostButton}"
-                                        Padding="9,3" FontSize="12" Margin="8,0,0,0" Click="BtnSettings_Click"/>
-                            </Grid>
+                                Margin="0,10,0,0" Padding="0,8,0,0">
+                            <TextBlock x:Name="TxtParamsSummary" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"
+                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                         </Border>
                     </Grid>
                 </Border>
@@ -526,28 +628,28 @@
 
                         <Grid Grid.Row="0" Margin="0,0,0,4">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBlock Text="当前曲谱音轨" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center"/>
-                                <TextBlock x:Name="TxtQueueIndicator" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"
-                                           VerticalAlignment="Center" Margin="10,0,0,0"/>
+                                <TextBlock Text="歌曲音轨" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="TxtQueueIndicator" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"
+                                           VerticalAlignment="Center" Margin="8,0,0,0"/>
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                                <Button Content="仅右手/高音" ToolTip="一键只保留高音主旋律/右手音轨，取消伴奏与鼓轨"
-                                        Style="{StaticResource GhostButton}" Padding="8,3" FontSize="11.5" Margin="0,0,6,0" Click="BtnSoloHighTrack_Click"/>
-                                <Button Content="仅非鼓轨" ToolTip="勾选全部旋律与伴奏轨，自动跳过打击乐鼓轨"
-                                        Style="{StaticResource GhostButton}" Padding="8,3" FontSize="11.5" Margin="0,0,6,0" Click="BtnSelectAllTracks_Click"/>
-                                <Button Content="全部勾选" Style="{StaticResource GhostButton}" Padding="8,3" FontSize="11.5" Click="BtnCheckAllTracks_Click"/>
+                                <Button Content="仅主旋律" ToolTip="一键只保留高音主旋律/右手音轨"
+                                        Style="{StaticResource GhostButton}" Padding="7,3" FontSize="11" Margin="0,0,4,0" Click="BtnSoloHighTrack_Click"/>
+                                <Button Content="非鼓轨" ToolTip="勾选全部旋律与伴奏轨，自动跳过鼓轨"
+                                        Style="{StaticResource GhostButton}" Padding="7,3" FontSize="11" Margin="0,0,4,0" Click="BtnSelectAllTracks_Click"/>
+                                <Button Content="全选" Style="{StaticResource GhostButton}" Padding="7,3" FontSize="11" Click="BtnCheckAllTracks_Click"/>
                             </StackPanel>
                         </Grid>
 
-                        <TextBlock Grid.Row="1" Text="MIDI 曲谱常按乐器/左右手分成多条轨道，可取消勾选伴奏或 [打击乐] 轨，只演奏主旋律。"
-                                   FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,10"/>
+                        <TextBlock Grid.Row="1" Text="可取消勾选伴奏或 [打击乐] 轨，仅演奏主旋律。"
+                                   FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,8"/>
 
                         <Grid Grid.Row="2">
                             <ScrollViewer VerticalScrollBarVisibility="Auto">
                                 <ItemsControl x:Name="LstTracks">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                            <Border Background="{DynamicResource SurfaceAltBrush}" CornerRadius="7" Padding="10,7" Margin="0,0,0,6">
+                                            <Border Background="{DynamicResource SurfaceAltBrush}" CornerRadius="7" Padding="9,6" Margin="0,0,0,6">
                                                 <CheckBox Content="{Binding DisplayName}" IsChecked="{Binding IsEnabled, Mode=TwoWay}"
                                                           Checked="TrackCheck_Changed" Unchecked="TrackCheck_Changed"/>
                                             </Border>
