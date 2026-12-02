@@ -35,7 +35,7 @@ public sealed class CustomOnlineSource
 
 public sealed class OnlineLibraryConfig
 {
-    public const int LatestCuratedReposVersion = 4;
+    public const int LatestCuratedReposVersion = 5;
 
     public static readonly string[] DefaultCuratedGitHubRepos =
     [
@@ -49,6 +49,15 @@ public sealed class OnlineLibraryConfig
         "wfz2006/jaychou-musicbox-scores",
         "Noxalus/Midiano-Database",
         "TTIIPP/genshin-midi",
+        // 超大体量 & 持续更新钢琴/游戏原声 MIDI 曲库
+        "Aushera/Video-game-midi-and-dls",
+        "cheriell/ACPAS-dataset",
+        "joejojoking-cloud/classical-midi",
+        "fosfrancesco/asap-dataset",
+        "MidiSlave/vgm-midi-dj",
+        "Colin-Lv/chord-studio",
+        "lucasnfe/vgmidi",
+        "weaming/midi-collection",
         // 超大流行歌曲 + 游戏原声 + 东方 Project 综合库
         "thewildwestmidis/midis",
         "AyHa1810/touhou-midi-collection",
@@ -494,13 +503,14 @@ public sealed class OnlineLibraryService : IDisposable
     {
         if (string.IsNullOrWhiteSpace(query))
         {
-            // When browsing without keyword, blend POP909 + Chimomo + Lyre + curated GitHub repos (all 100% full-length songs!)
+            // When browsing without keyword, blend POP909 + Chimomo + Lyre + curated GitHub repos + VGMusic (all 100% full-length songs!)
             var browseTasks = new List<Task<List<OnlineTrackItem>>>
             {
                 SafeSearchAsync(() => SearchPop909Async("", forceRefresh: false, ct)),
                 SafeSearchAsync(() => SearchChimomoAsync("", forceRefresh: false, ct)),
                 SafeSearchAsync(() => SearchLyreHubAsync("", ct)),
-                SafeSearchAsync(() => SearchGitHubCuratedOnlyAsync("", forceRefresh, ct))
+                SafeSearchAsync(() => SearchGitHubCuratedOnlyAsync("", forceRefresh, ct)),
+                SafeSearchAsync(() => SearchVgMusicAsync("", forceRefresh: false, ct))
             };
             var browseBatches = await Task.WhenAll(browseTasks);
             return DeduplicateOnlineItems(browseBatches);

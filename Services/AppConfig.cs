@@ -419,6 +419,7 @@ public static class ConfigStore
         cfg.Online.CustomSources ??= new List<CustomOnlineSource>();
         if (cfg.Online.CuratedReposVersion < OnlineLibraryConfig.LatestCuratedReposVersion)
         {
+            cfg.Online.GitHubRepos.RemoveAll(r => r.Equals("weixiansen574/Genshin-Lyre-midi-player", StringComparison.OrdinalIgnoreCase));
             foreach (var repo in OnlineLibraryConfig.DefaultCuratedGitHubRepos)
             {
                 if (!cfg.Online.GitHubRepos.Contains(repo, StringComparer.OrdinalIgnoreCase))
