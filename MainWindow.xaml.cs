@@ -1220,7 +1220,7 @@ public partial class MainWindow : Window
         };
         string displayTitle = _currentSong == null
             ? "未选择曲谱"
-            : _config.GetDisplayTitle(_currentSong.FilePath, _currentSong.Title);
+            : (_config.GetCustomSongName(_currentSong.FilePath) is { Length: > 0 } cn ? cn : _currentSong.Title);
         _floatingBar.UpdateSong(displayTitle, shortPreset, _currentSpeed);
     }
 
@@ -1942,10 +1942,11 @@ public partial class MainWindow : Window
         string orig = string.IsNullOrWhiteSpace(item.OriginalTitle)
             ? Path.GetFileNameWithoutExtension(item.FilePath)
             : item.OriginalTitle;
+        string existingCustom = _config.GetCustomSongName(item.FilePath);
         var dlg = new TextInputDialog(
             "自定义曲谱名称",
-            $"输入显示名称（例：{orig}（中文别名）），留空可恢复原名：",
-            item.Title)
+            $"输入自定义名称（将显示为「自定义名（{orig}）」），留空可恢复原名：",
+            string.IsNullOrEmpty(existingCustom) ? orig : existingCustom)
         {
             Owner = this
         };

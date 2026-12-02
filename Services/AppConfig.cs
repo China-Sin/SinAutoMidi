@@ -205,9 +205,9 @@ public sealed class AppConfig
         return removed;
     }
 
-    public string GetDisplayTitle(string? filePath, string fallbackTitle)
+    public string GetCustomSongName(string? filePath)
     {
-        if (string.IsNullOrWhiteSpace(filePath) || CustomSongNames == null) return fallbackTitle;
+        if (string.IsNullOrWhiteSpace(filePath) || CustomSongNames == null) return string.Empty;
         string norm = NormalizePath(filePath);
         if (CustomSongNames.TryGetValue(norm, out var custom) && !string.IsNullOrWhiteSpace(custom))
             return custom.Trim();
@@ -216,7 +216,18 @@ public sealed class AppConfig
             if (NormalizePath(kv.Key).Equals(norm, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(kv.Value))
                 return kv.Value.Trim();
         }
-        return fallbackTitle;
+        return string.Empty;
+    }
+
+    public string GetDisplayTitle(string? filePath, string fallbackTitle)
+    {
+        string custom = GetCustomSongName(filePath);
+        if (string.IsNullOrWhiteSpace(custom)) return fallbackTitle;
+        if (string.IsNullOrWhiteSpace(fallbackTitle) ||
+            custom.Equals(fallbackTitle, StringComparison.OrdinalIgnoreCase) ||
+            custom.Contains(fallbackTitle, StringComparison.OrdinalIgnoreCase))
+            return custom;
+        return $"{custom}（{fallbackTitle}）";
     }
 
     public void SetCustomSongName(string? filePath, string? customName)

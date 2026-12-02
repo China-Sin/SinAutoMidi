@@ -157,12 +157,13 @@ public sealed class WebDavSyncService : IDisposable
                 }
 
                 config.TryGetSongProfile(localPath, out var prof);
+                string customName = config.GetCustomSongName(localPath);
                 return new WebDavFavoriteEntry
                 {
                     Sha256 = hash,
                     FileName = fileName,
                     RemoteFileName = remoteFileName,
-                    Title = config.GetDisplayTitle(localPath, Path.GetFileNameWithoutExtension(fileName)),
+                    Title = !string.IsNullOrEmpty(customName) ? customName : Path.GetFileNameWithoutExtension(fileName),
                     Speed = prof.Speed,
                     TransposeSemitones = prof.TransposeSemitones,
                     OctaveShift = prof.OctaveShift,
