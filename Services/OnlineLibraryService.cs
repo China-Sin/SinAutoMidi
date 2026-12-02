@@ -484,6 +484,11 @@ public sealed class OnlineLibraryService : IDisposable
             _ => await SearchCustomSourceAsync(sourceId, query, ct)
         };
 
+        if (!string.IsNullOrWhiteSpace(query))
+        {
+            results = FilterAndRankSearchResults(results, query);
+        }
+
         LastSearchTotalMatches = results.Count;
 
         // Mark already-downloaded files
@@ -531,6 +536,95 @@ public sealed class OnlineLibraryService : IDisposable
 
         var batches = await Task.WhenAll(tasks);
         return DeduplicateOnlineItems(batches);
+    }
+
+    private static List<OnlineTrackItem> FilterAndRankSearchResults(List<OnlineTrackItem> items, string query)
+    {
+        if (items.Count == 0 || string.IsNullOrWhiteSpace(query)) return items;
+
+        string trimmed = query.Trim();
+        string normFull = NormalizeMatchKey(trimmed);
+        string[] tokens = trimmed.Split([' ', '\t', '　'], StringSplitOptions.RemoveEmptyEntries);
+        string[] normTokens = tokens.Select(NormalizeMatchKey).Where(t => t.Length > 0).ToArray();
+
+        // Bilingual aliases & artist signature songs (excluding the raw query itself)
+        var extraAliases = ExpandSearchTerms(trimmed)
+            .Where(t => !t.Equals(trimmed, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        extraAliases.AddRange(ExpandArtistSignatureTerms(trimmed));
+
+        static bool ContainsToken(string raw, string norm, string tok, string normTok)
+        {
+            if (raw.Contains(tok, StringComparison.OrdinalIgnoreCase)) return true;
+            return normTok.Length >= 2 && norm.Contains(normTok, StringComparison.Ordinal);
+        }
+
+        static bool ContainsAllTokens(string raw, string norm, string[] toks, string[] normToks)
+        {
+            if (toks.Length == 0) return true;
+            for (int i = 0; i < toks.Length; i++)
+            {
+                string nt = i < normToks.Length ? normToks[i] : NormalizeMatchKey(toks[i]);
+                if (!ContainsToken(raw, norm, toks[i], nt)) return false;
+            }
+            return true;
+        }
+
+        var scored = new List<(OnlineTrackItem Item, int Score, int Order)>(items.Count);
+        for (int i = 0; i < items.Count; i++)
+        {
+            var item = items[i];
+            string title = item.Title ?? string.Empty;
+            string normTitle = NormalizeMatchKey(title);
+            string haystack = $"{title} {item.Subtitle}";
+            string normHaystack = NormalizeMatchKey(haystack);
+
+            int score = 0;
+            if (title.Equals(trimmed, StringComparison.OrdinalIgnoreCase) ||
+                (!string.IsNullOrEmpty(normFull) && normTitle.Equals(normFull, StringComparison.Ordinal)))
+            {
+                score = 100;
+            }
+            else if (title.StartsWith(trimmed, StringComparison.OrdinalIgnoreCase) ||
+                     (!string.IsNullOrEmpty(normFull) && normTitle.StartsWith(normFull, StringComparison.Ordinal)))
+            {
+                score = 85;
+            }
+            else if (title.Contains(trimmed, StringComparison.OrdinalIgnoreCase) ||
+                     (normFull.Length >= 2 && normTitle.Contains(normFull, StringComparison.Ordinal)))
+            {
+                score = 70;
+            }
+            else if (ContainsAllTokens(title, normTitle, tokens, normTokens))
+            {
+                score = 55;
+            }
+            else if (ContainsAllTokens(haystack, normHaystack, tokens, normTokens))
+            {
+                score = 40;
+            }
+            else if (extraAliases.Count > 0 && MatchesAnyTerm(title, extraAliases))
+            {
+                score = 30;
+            }
+            else if (extraAliases.Count > 0 && MatchesAnyTerm(haystack, extraAliases))
+            {
+                score = 15;
+            }
+
+            if (score > 0)
+            {
+                scored.Add((item, score, i));
+            }
+        }
+
+        scored.Sort((a, b) =>
+        {
+            int cmp = b.Score.CompareTo(a.Score);
+            return cmp != 0 ? cmp : a.Order.CompareTo(b.Order);
+        });
+
+        return scored.Select(x => x.Item).ToList();
     }
 
     private static List<OnlineTrackItem> DeduplicateOnlineItems(IEnumerable<List<OnlineTrackItem>> batches)
