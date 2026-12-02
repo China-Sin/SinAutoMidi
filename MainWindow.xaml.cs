@@ -1213,6 +1213,7 @@ public partial class MainWindow : Window
         string shortPreset = _currentPreset.Id switch
         {
             "genshin_21" => "原神 21键",
+            "genshin_woyanisha_14" => "原神 沃雅妮莎(14键)",
             "naraka_21" => "永劫 古筝(21键)",
             "naraka_guzheng_master_36" => "永劫 古筝大师(36键)",
             "universal_36_keys" => "通用 36键",

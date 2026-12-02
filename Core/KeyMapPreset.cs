@@ -205,6 +205,12 @@ public sealed class KeyMapPreset
                 "风物之诗琴 / 老旧的诗琴 / 镜花之琴标准三行自然音阶 (Q-U / A-J / Z-M)",
                 ["YuanShen", "GenshinImpact"]),
 
+            Build14KeyTwoRowPreset(
+                "genshin_woyanisha_14",
+                "原神 · 沃雅妮莎 (14键两行)",
+                "原神沃雅妮莎 14 键两行自然音阶 (高音 Q-U / 低音 A-J)",
+                ["YuanShen", "GenshinImpact"]),
+
             Build21KeyPreset(
                 "naraka_21",
                 "永劫无间 · 古筝 (21键)",
@@ -242,6 +248,20 @@ public sealed class KeyMapPreset
     {
         var bindings = new List<KeyBinding>();
         for (int oct = 0; oct < 3; oct++)
+        {
+            int baseMidi = 48 + oct * 12;
+            for (int i = 0; i < 7; i++)
+            {
+                bindings.Add(MakeBinding(baseMidi + NaturalOffsets[i], Rows21[oct][i]));
+            }
+        }
+        return new KeyMapPreset { Id = id, Name = name, Description = desc, TargetProcessNames = procs, IsBuiltIn = true, Bindings = bindings };
+    }
+
+    private static KeyMapPreset Build14KeyTwoRowPreset(string id, string name, string desc, string[] procs)
+    {
+        var bindings = new List<KeyBinding>();
+        for (int oct = 1; oct <= 2; oct++)
         {
             int baseMidi = 48 + oct * 12;
             for (int i = 0; i < 7; i++)
