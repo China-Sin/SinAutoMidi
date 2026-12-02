@@ -374,24 +374,33 @@ public static class ConfigStore
         PropertyNameCaseInsensitive = true
     };
 
+    private static string? _resolvedDataDirectory;
+
     public static string DataDirectory
     {
         get
         {
+            if (_resolvedDataDirectory != null) return _resolvedDataDirectory;
+
             string baseDir = AppContext.BaseDirectory;
             string portable = Path.Combine(baseDir, "Data");
             try
             {
                 Directory.CreateDirectory(portable);
+                string probe = Path.Combine(portable, ".write-probe");
+                File.WriteAllText(probe, "");
+                File.Delete(probe);
+                _resolvedDataDirectory = portable;
                 return portable;
             }
             catch
             {
-                string local = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                string roaming = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
                     "SinAutoMidi");
-                Directory.CreateDirectory(local);
-                return local;
+                Directory.CreateDirectory(roaming);
+                _resolvedDataDirectory = roaming;
+                return roaming;
             }
         }
     }
