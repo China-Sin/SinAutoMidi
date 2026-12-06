@@ -30,6 +30,9 @@ public partial class SettingsWindow : Window
     public bool ResultOnlyWhenGameFocused { get; private set; }
     public bool ResultAutoSmartTransposeBelowThreshold { get; private set; }
     public int ResultSmartTransposeThresholdPercent { get; private set; }
+    public int ResultChordSpreadMs { get; private set; }
+    public int ResultHumanizeMs { get; private set; }
+    public int ResultSameKeyGapMs { get; private set; } = 12;
     public double ResultFloatingBarOpacity { get; private set; } = 0.92;
     public HotkeyConfig ResultHotkeys { get; private set; } = new();
     public bool OnlineSourcesChanged { get; private set; }
@@ -78,6 +81,11 @@ public partial class SettingsWindow : Window
         SldHitRateThreshold.Value = threshold;
         UpdateThresholdLabel(threshold);
         ChkAutoSmartTranspose.IsChecked = _config.AutoSmartTransposeBelowThreshold;
+
+        SldChordSpread.Value = Math.Clamp(_config.ChordSpreadMs, 0, 25);
+        SldHumanize.Value = Math.Clamp(_config.HumanizeMs, 0, 15);
+        SldSameKeyGap.Value = Math.Clamp(_config.SameKeyGapMs, 4, 40);
+        UpdateTimingTuningLabels();
 
         SldFloatingOpacity.Value = Math.Clamp(_config.FloatingBarOpacity, 0.25, 1.0);
         TxtFloatingOpacityVal.Text = $"{(int)Math.Round(SldFloatingOpacity.Value * 100)}%";
@@ -236,6 +244,30 @@ public partial class SettingsWindow : Window
             TxtFloatingOpacityVal.Text = $"{(int)Math.Round(SldFloatingOpacity.Value * 100)}%";
     }
 
+    private void SldTimingTuning_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        UpdateTimingTuningLabels();
+    }
+
+    private void UpdateTimingTuningLabels()
+    {
+        if (TxtChordSpreadVal != null)
+        {
+            int v = (int)Math.Round(SldChordSpread.Value);
+            TxtChordSpreadVal.Text = v == 0 ? "关闭" : $"{v} ms";
+        }
+        if (TxtHumanizeVal != null)
+        {
+            int v = (int)Math.Round(SldHumanize.Value);
+            TxtHumanizeVal.Text = v == 0 ? "关闭" : $"±{v} ms";
+        }
+        if (TxtSameKeyGapVal != null)
+        {
+            int v = (int)Math.Round(SldSameKeyGap.Value);
+            TxtSameKeyGapVal.Text = $"{v} ms";
+        }
+    }
+
     private void SldHitRateThreshold_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         int threshold = (int)Math.Round(SldHitRateThreshold.Value);
@@ -348,6 +380,10 @@ public partial class SettingsWindow : Window
             SldHitRateThreshold.Value = 85;
             UpdateThresholdLabel(85);
             ChkAutoSmartTranspose.IsChecked = false;
+            SldChordSpread.Value = 0;
+            SldHumanize.Value = 0;
+            SldSameKeyGap.Value = 12;
+            UpdateTimingTuningLabels();
             SldFloatingOpacity.Value = 0.92;
             TxtFloatingOpacityVal.Text = "92%";
             _isInitializing = false;
@@ -375,6 +411,9 @@ public partial class SettingsWindow : Window
         ResultOnlyWhenGameFocused = ChkOnlyGameFocused.IsChecked == true;
         ResultAutoSmartTransposeBelowThreshold = ChkAutoSmartTranspose.IsChecked == true;
         ResultSmartTransposeThresholdPercent = Math.Clamp((int)Math.Round(SldHitRateThreshold.Value), 50, 99);
+        ResultChordSpreadMs = Math.Clamp((int)Math.Round(SldChordSpread.Value), 0, 25);
+        ResultHumanizeMs = Math.Clamp((int)Math.Round(SldHumanize.Value), 0, 15);
+        ResultSameKeyGapMs = Math.Clamp((int)Math.Round(SldSameKeyGap.Value), 4, 40);
         ResultFloatingBarOpacity = Math.Round(Math.Clamp(SldFloatingOpacity.Value, 0.25, 1.0), 2);
         ResultHotkeys = new HotkeyConfig
         {

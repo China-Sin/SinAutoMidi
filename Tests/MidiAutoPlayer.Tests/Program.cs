@@ -24,8 +24,9 @@ void Assert(bool cond, string name)
 
 // 1. Built-in presets validation
 var presets = KeyMapPreset.CreateBuiltInPresets();
-Assert(presets.Count == 6, $"6 built-in presets loaded (got {presets.Count})");
+Assert(presets.Count == 5, $"5 built-in presets loaded (got {presets.Count})");
 Assert(presets.Single(p => p.Id == "genshin_21").Bindings.Count == 21, "genshin_21 has 21 bindings");
+Assert(presets.Single(p => p.Id == "genshin_woyanisha_14").Bindings.Count == 14, "genshin_woyanisha_14 has 14 bindings");
 Assert(presets.Single(p => p.Id == "naraka_21").Bindings.Count == 21, "naraka_21 (永劫古筝 21键) has 21 bindings");
 var master36 = presets.Single(p => p.Id == "naraka_guzheng_master_36");
 Assert(master36.Bindings.Count == 36, "naraka_guzheng_master_36 (永劫古筝大师 36键) has 36 bindings");
@@ -44,8 +45,6 @@ Assert(master36.TryGetBinding(48, out var m48) && m48.KeyName == "Z" &&
        master36.TryGetBinding(82, out var m82) && m82.KeyName == "-" &&
        master36.TryGetBinding(83, out var m83) && m83.KeyName == "[",
     "naraka_guzheng_master_36 matches all official Naraka Guzheng Master screenshot keys");
-Assert(presets.Single(p => p.Id == "naraka_36_shift").Bindings.Count == 36, "naraka_36_shift has 36 bindings");
-Assert(presets.Single(p => p.Id == "naraka_36_ctrl").Bindings.Count == 36, "naraka_36_ctrl has 36 bindings");
 Assert(presets.Single(p => p.Id == "universal_36_keys").Bindings.Count == 36, "universal_36_keys has 36 bindings");
 Assert(presets.All(p => p.Bindings.All(b => b.VkCode != 0)), "All preset bindings have valid non-zero VK codes");
 
@@ -74,10 +73,68 @@ Assert(mappedLow != null && mappedLow.KeyName == "Z", $"FoldOctave C2 -> Z (got 
 var ignoreOpts = new PlaybackOptions { OutOfRange = OutOfRangePolicy.Ignore };
 Assert(PitchMapper.MapNote(36, genshin21, ignoreOpts) == null, "OutOfRange Ignore drops C2");
 
-// 6. 36-key Shift preset maps C#4 (61) -> Shift+A
-var naraka36 = presets.Single(p => p.Id == "naraka_36_shift");
-var sharpMap = PitchMapper.MapNote(61, naraka36, new PlaybackOptions());
-Assert(sharpMap != null && sharpMap.Shift && sharpMap.KeyName == "Shift+A", $"Naraka 36-key C#4 -> Shift+A (got {sharpMap?.KeyName})");
+// 6. Custom Shift preset maps C#4 (61) -> Shift+A & non-blocking schedule emits both Down and Up
+var customShiftPreset = new KeyMapPreset
+{
+    Id = "custom_shift_test",
+    Name = "Custom Shift Test",
+    Bindings =
+    [
+        new KeyBinding { MidiNote = 60, KeyName = "A" },
+        new KeyBinding { MidiNote = 61, KeyName = "Shift+A" },
+        new KeyBinding { MidiNote = 64, KeyName = "D" },
+        new KeyBinding { MidiNote = 67, KeyName = "G" }
+    ]
+};
+customShiftPreset.RebuildIndex();
+var sharpMap = PitchMapper.MapNote(61, customShiftPreset, new PlaybackOptions());
+Assert(sharpMap != null && sharpMap.Shift && sharpMap.KeyName == "Shift+A", $"Custom Shift preset C#4 -> Shift+A (got {sharpMap?.KeyName})");
+
+// 6a. PlaybackEngine.BuildSchedule: modified keys emit Up event, chord spread works, A-B loop filters window
+var chordSong = new MidiSongData
+{
+    Title = "ChordAndModTest",
+    DurationMs = 2000,
+    Notes =
+    [
+        new MidiNoteEvent { TrackIndex = 0, Channel = 0, Pitch = 61, Velocity = 100, StartMs = 100, EndMs = 300 },
+        new MidiNoteEvent { TrackIndex = 0, Channel = 0, Pitch = 64, Velocity = 100, StartMs = 100, EndMs = 300 },
+        new MidiNoteEvent { TrackIndex = 0, Channel = 0, Pitch = 67, Velocity = 100, StartMs = 100, EndMs = 300 },
+        new MidiNoteEvent { TrackIndex = 0, Channel = 0, Pitch = 60, Velocity = 100, StartMs = 1500, EndMs = 1700 }
+    ]
+};
+var schedOpts = new PlaybackOptions { ChordSpreadMs = 6, LoopStartMs = 0, LoopEndMs = 1000, SameKeyGapMs = 18 };
+var sched = PlaybackEngine.BuildSchedule(chordSong, customShiftPreset, schedOpts, 0);
+Assert(sched.Any(a => a.Kind == PlaybackEngine.ActionKind.ModifiedKeyDown) &&
+       sched.Any(a => a.Kind == PlaybackEngine.ActionKind.ModifiedKeyUp),
+    "PlaybackEngine schedules both ModifiedKeyDown and ModifiedKeyUp (non-blocking & clears UI badge)");
+var chordDowns = sched.Where(a => a.IsDown).OrderBy(a => a.TimeMs).ToList();
+Assert(chordDowns.Count == 3 && Math.Abs((chordDowns[1].TimeMs - chordDowns[0].TimeMs) - 6.0) < 0.01 &&
+       Math.Abs((chordDowns[2].TimeMs - chordDowns[1].TimeMs) - 6.0) < 0.01,
+    $"ChordSpreadMs=6 spreads 3 simultaneous notes by 6ms each and A-B loop excludes 1500ms note (got {chordDowns.Count} downs)");
+
+// 6a2. MidiPreviewEngine.BuildPreviewSchedule: Mapped vs Original
+var previewMapped = MidiPreviewEngine.BuildPreviewSchedule(chordSong, genshin21, new PlaybackOptions(), MidiPreviewMode.Mapped, 0);
+var previewOrig = MidiPreviewEngine.BuildPreviewSchedule(chordSong, genshin21, new PlaybackOptions(), MidiPreviewMode.Original, 0);
+Assert(previewMapped.Any(a => a.IsNoteOn && a.Pitch == 60) && !previewMapped.Any(a => a.IsNoteOn && a.Pitch == 61),
+    "MidiPreviewEngine Mapped mode snaps C#4(61) to C4(60) on 21-key preset");
+Assert(previewOrig.Any(a => a.IsNoteOn && a.Pitch == 61),
+    "MidiPreviewEngine Original mode preserves C#4(61)");
+
+// 6a3. Preset-scoped SongPlaybackProfile + Track persistence + legacy fallback
+var profCfg = new AppConfig();
+profCfg.SetSongProfile(@"C:\Music\demo.mid", "genshin_21", 1.15, -2, 1, [0, 2]);
+profCfg.SetSongProfile(@"C:\Music\demo.mid", "naraka_guzheng_master_36", 1.0, 0, 0, [0]);
+Assert(profCfg.TryGetSongProfile(@"C:\Music\demo.mid", "genshin_21", out var pGen) &&
+       Math.Abs(pGen.Speed - 1.15) < 0.001 && pGen.TransposeSemitones == -2 && pGen.OctaveShift == 1 &&
+       pGen.EnabledTrackIndices != null && pGen.EnabledTrackIndices.SequenceEqual([0, 2]),
+    "Preset-scoped SongPlaybackProfile saves speed/transpose/octave/tracks per preset");
+Assert(profCfg.TryGetSongProfile(@"C:\Music\demo.mid", "naraka_guzheng_master_36", out var pNar) &&
+       pNar.TransposeSemitones == 0 && pNar.EnabledTrackIndices != null && pNar.EnabledTrackIndices.SequenceEqual([0]),
+    "Different preset stores independent SongPlaybackProfile for the same song");
+profCfg.SetSongProfile(@"C:\Music\legacy.mid", 0.9, 3, -1);
+Assert(profCfg.TryGetSongProfile(@"C:\Music\legacy.mid", "genshin_21", out var pLeg) && pLeg.TransposeSemitones == 3,
+    "Preset-scoped lookup falls back cleanly to legacy SongProfiles");
 
 // 6b. Unified EvaluateHitRate consistency with FindBestTranspose (FoldOctave & Ignore)
 var mixedNotes = new[] { 39, 51, 63, 67, 70, 75 }; // Eb2, Eb3, Eb4, G4, Bb4, Eb5 -> transpose -3 => C2, C3, C4, E4, G4, C5 (100% under FoldOctave, 83.3% in-range)
@@ -509,6 +566,18 @@ try
         Assert(allJay.Count >= 90, $"All-free-sources full-length search '周杰伦' returns >=90 full songs (got {allJay.Count})");
         } // end if (runLive) 10h
     }
+
+    // 10i. LibraryMetadataCache roundtrip
+    string cacheJsonPath = Path.Combine(tempRoot, "meta_cache.json");
+    string sampleMidPath = Path.Combine(tempRoot, "cache_sample.mid");
+    File.WriteAllBytes(sampleMidPath, SampleMidiGenerator.BuildSimpleMidi("CacheSong", 110, [60, 62, 64, 65], 480));
+    var metaCache1 = new LibraryMetadataCache(cacheJsonPath);
+    var m1 = metaCache1.GetOrParse(sampleMidPath);
+    metaCache1.PruneAndSave([sampleMidPath]);
+    var metaCache2 = new LibraryMetadataCache(cacheJsonPath);
+    var m2 = metaCache2.GetOrParse(sampleMidPath);
+    Assert(m1 != null && m2 != null && File.Exists(cacheJsonPath) && m2.NoteCount == 4 && Math.Abs(m2.InitialBpm - 110.0) < 0.2,
+        $"LibraryMetadataCache persists and reloads MIDI metadata (notes={m2?.NoteCount}, bpm={m2?.InitialBpm:0.0})");
 
     serverCts.Cancel();
     listener.Stop();

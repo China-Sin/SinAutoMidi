@@ -19,6 +19,12 @@ public static class Win32Input
     private static readonly object LockObj = new();
     private static readonly HashSet<ushort> PressedVks = new();
 
+    private static readonly object ForegroundCacheLock = new();
+    private static IntPtr _cachedForegroundHwnd;
+    private static uint _cachedForegroundPid;
+    private static string _cachedForegroundProcName = string.Empty;
+    private static long _cachedForegroundTickMs;
+
     [StructLayout(LayoutKind.Sequential)]
     private struct INPUT
     {
@@ -100,17 +106,56 @@ public static class Win32Input
         IntPtr hwnd = GetForegroundWindow();
         if (hwnd == IntPtr.Zero) return (0, string.Empty);
 
+        long now = Environment.TickCount64;
+        lock (ForegroundCacheLock)
+        {
+            if (hwnd == _cachedForegroundHwnd && now - _cachedForegroundTickMs < 500)
+            {
+                return (_cachedForegroundPid, _cachedForegroundProcName);
+            }
+        }
+
         GetWindowThreadProcessId(hwnd, out uint pid);
         if (pid == 0) return (0, string.Empty);
 
+        string procName = string.Empty;
         try
         {
             using var proc = Process.GetProcessById((int)pid);
-            return (pid, proc.ProcessName);
+            procName = proc.ProcessName;
         }
         catch
         {
-            return (pid, string.Empty);
+            procName = string.Empty;
+        }
+
+        lock (ForegroundCacheLock)
+        {
+            _cachedForegroundHwnd = hwnd;
+            _cachedForegroundPid = pid;
+            _cachedForegroundProcName = procName;
+            _cachedForegroundTickMs = now;
+        }
+
+        return (pid, procName);
+    }
+
+    public static void SendKeyEvents(IReadOnlyList<(ushort Vk, bool KeyUp)> events)
+    {
+        if (events == null || events.Count == 0) return;
+
+        lock (LockObj)
+        {
+            var inputs = new INPUT[events.Count];
+            for (int i = 0; i < events.Count; i++)
+            {
+                var (vk, keyUp) = events[i];
+                inputs[i] = BuildKeyInput(vk, keyUp);
+                if (keyUp) PressedVks.Remove(vk);
+                else PressedVks.Add(vk);
+            }
+
+            SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>());
         }
     }
 
@@ -176,12 +221,18 @@ public static class Win32Input
 
     private static void SendSingleKey(ushort vk, bool keyUp)
     {
+        var input = BuildKeyInput(vk, keyUp);
+        SendInput(1, [input], Marshal.SizeOf<INPUT>());
+    }
+
+    private static INPUT BuildKeyInput(ushort vk, bool keyUp)
+    {
         ushort scan = (ushort)MapVirtualKeyW(vk, MAPVK_VK_TO_VSC);
         uint flags = KEYEVENTF_SCANCODE;
         if (keyUp) flags |= KEYEVENTF_KEYUP;
         if (IsExtendedKey(vk)) flags |= KEYEVENTF_EXTENDEDKEY;
 
-        var input = new INPUT
+        return new INPUT
         {
             type = INPUT_KEYBOARD,
             U = new InputUnion
@@ -196,8 +247,6 @@ public static class Win32Input
                 }
             }
         };
-
-        SendInput(1, [input], Marshal.SizeOf<INPUT>());
     }
 
     private static bool IsExtendedKey(ushort vk) =>

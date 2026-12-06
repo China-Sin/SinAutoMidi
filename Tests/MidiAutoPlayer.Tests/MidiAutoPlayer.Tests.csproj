@@ -15,8 +15,15 @@
     <Compile Include="..\..\Core\MusicXmlToMidiConverter.cs" Link="Core\MusicXmlToMidiConverter.cs" />
     <Compile Include="..\..\Core\KeyMapPreset.cs" Link="Core\KeyMapPreset.cs" />
     <Compile Include="..\..\Core\SampleMidiGenerator.cs" Link="Core\SampleMidiGenerator.cs" />
+    <Compile Include="..\..\Core\Win32Input.cs" Link="Core\Win32Input.cs" />
+    <Compile Include="..\..\Core\PlaybackEngine.cs" Link="Core\PlaybackEngine.cs" />
+    <Compile Include="..\..\Core\MidiPreviewEngine.cs" Link="Core\MidiPreviewEngine.cs" />
     <Compile Include="..\..\Services\CredentialVault.cs" Link="Services\CredentialVault.cs" />
+    <Compile Include="..\..\Services\LibraryMetadataCache.cs" Link="Services\LibraryMetadataCache.cs" />
+    <Compile Include="..\..\Services\OnlineLibraryModels.cs" Link="Services\OnlineLibraryModels.cs" />
     <Compile Include="..\..\Services\OnlineLibraryService.cs" Link="Services\OnlineLibraryService.cs" />
+    <Compile Include="..\..\Services\OnlineLibraryService.Aliases.cs" Link="Services\OnlineLibraryService.Aliases.cs" />
+    <Compile Include="..\..\Services\OnlineLibraryService.Sources.cs" Link="Services\OnlineLibraryService.Sources.cs" />
     <Compile Include="..\..\Services\PdfSheetConverterService.cs" Link="Services\PdfSheetConverterService.cs" />
     <Compile Include="..\..\Services\AppConfig.cs" Link="Services\AppConfig.cs" />
     <Compile Include="..\..\Services\Win32Clipboard.cs" Link="Services\Win32Clipboard.cs" />

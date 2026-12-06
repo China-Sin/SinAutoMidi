@@ -56,6 +56,7 @@ public sealed class SongPlaybackProfile
     public double Speed { get; set; } = 1.0;
     public int TransposeSemitones { get; set; } = 0;
     public int OctaveShift { get; set; } = 0;
+    public List<int>? EnabledTrackIndices { get; set; }
 }
 
 public sealed class SavedWindowRect
@@ -94,6 +95,7 @@ public sealed class AppConfig
     public List<string> FavoritePaths { get; set; } = new();
     public Dictionary<string, string> CustomSongNames { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, SongPlaybackProfile> SongProfiles { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, SongPlaybackProfile> SongPresetProfiles { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public List<PlaylistModel> Playlists { get; set; } = new();
     public string ActivePlaylistId { get; set; } = string.Empty;
     public RepeatPlayMode RepeatMode { get; set; } = RepeatPlayMode.ListLoop;
@@ -103,6 +105,9 @@ public sealed class AppConfig
     public SemitonePolicy Semitone { get; set; } = SemitonePolicy.NearestNatural;
     public NotePressMode PressMode { get; set; } = NotePressMode.Tap;
     public int TapDurationMs { get; set; } = 35;
+    public int ChordSpreadMs { get; set; } = 0;
+    public int HumanizeMs { get; set; } = 0;
+    public int SameKeyGapMs { get; set; } = 12;
     public bool SkipDrums { get; set; } = true;
     public bool OnlyWhenGameFocused { get; set; } = false;
     public bool AutoSmartTransposeBelowThreshold { get; set; } = false;
@@ -249,60 +254,107 @@ public sealed class AppConfig
         }
     }
 
-    public bool TryGetSongProfile(string? filePath, out SongPlaybackProfile profile)
+    public static string MakeSongPresetKey(string filePath, string presetId) =>
+        $"{NormalizePath(filePath)}|{(presetId ?? string.Empty).Trim()}";
+
+    public bool TryGetSongProfile(string? filePath, out SongPlaybackProfile profile) =>
+        TryGetSongProfile(filePath, null, out profile);
+
+    public bool TryGetSongProfile(string? filePath, string? presetId, out SongPlaybackProfile profile)
     {
         profile = new SongPlaybackProfile();
-        if (string.IsNullOrWhiteSpace(filePath) || SongProfiles == null) return false;
+        if (string.IsNullOrWhiteSpace(filePath)) return false;
         string norm = NormalizePath(filePath);
+
+        static SongPlaybackProfile Sanitize(SongPlaybackProfile src) => new()
+        {
+            Speed = Math.Round(Math.Clamp(src.Speed, 0.5, 2.0), 2),
+            TransposeSemitones = Math.Clamp(src.TransposeSemitones, -12, 12),
+            OctaveShift = Math.Clamp(src.OctaveShift, -2, 2),
+            EnabledTrackIndices = src.EnabledTrackIndices != null ? new List<int>(src.EnabledTrackIndices) : null
+        };
+
+        // 1. Prefer preset-scoped profile: (FilePath + PresetId)
+        if (!string.IsNullOrWhiteSpace(presetId) && SongPresetProfiles != null)
+        {
+            string scopedKey = MakeSongPresetKey(norm, presetId);
+            if (SongPresetProfiles.TryGetValue(scopedKey, out var scopedFound) && scopedFound != null)
+            {
+                profile = Sanitize(scopedFound);
+                return true;
+            }
+        }
+
+        // 2. Fallback to legacy per-song profile (for backward compatibility)
+        if (SongProfiles == null) return false;
         if (SongProfiles.TryGetValue(norm, out var found) && found != null)
         {
-            profile = new SongPlaybackProfile
-            {
-                Speed = Math.Round(Math.Clamp(found.Speed, 0.5, 2.0), 2),
-                TransposeSemitones = Math.Clamp(found.TransposeSemitones, -12, 12),
-                OctaveShift = Math.Clamp(found.OctaveShift, -2, 2)
-            };
+            profile = Sanitize(found);
             return true;
         }
         foreach (var kv in SongProfiles)
         {
             if (NormalizePath(kv.Key).Equals(norm, StringComparison.OrdinalIgnoreCase) && kv.Value != null)
             {
-                profile = new SongPlaybackProfile
-                {
-                    Speed = Math.Round(Math.Clamp(kv.Value.Speed, 0.5, 2.0), 2),
-                    TransposeSemitones = Math.Clamp(kv.Value.TransposeSemitones, -12, 12),
-                    OctaveShift = Math.Clamp(kv.Value.OctaveShift, -2, 2)
-                };
+                profile = Sanitize(kv.Value);
                 return true;
             }
         }
         return false;
     }
 
-    public void SetSongProfile(string? filePath, double speed, int transposeSemitones, int octaveShift)
+    public void SetSongProfile(string? filePath, double speed, int transposeSemitones, int octaveShift) =>
+        SetSongProfile(filePath, null, speed, transposeSemitones, octaveShift, null);
+
+    public void SetSongProfile(
+        string? filePath,
+        string? presetId,
+        double speed,
+        int transposeSemitones,
+        int octaveShift,
+        IEnumerable<int>? enabledTrackIndices = null)
     {
         if (string.IsNullOrWhiteSpace(filePath)) return;
-        SongProfiles ??= new Dictionary<string, SongPlaybackProfile>(StringComparer.OrdinalIgnoreCase);
         string norm = NormalizePath(filePath);
 
+        double clampedSpeed = Math.Round(Math.Clamp(speed, 0.5, 2.0), 2);
+        int clampedTrans = Math.Clamp(transposeSemitones, -12, 12);
+        int clampedOct = Math.Clamp(octaveShift, -2, 2);
+        var tracksList = enabledTrackIndices?.Distinct().OrderBy(i => i).ToList();
+        bool isDefault = Math.Abs(clampedSpeed - 1.0) < 0.001 && clampedTrans == 0 && clampedOct == 0 && tracksList == null;
+
+        if (!string.IsNullOrWhiteSpace(presetId))
+        {
+            SongPresetProfiles ??= new Dictionary<string, SongPlaybackProfile>(StringComparer.OrdinalIgnoreCase);
+            string scopedKey = MakeSongPresetKey(norm, presetId);
+            SongPresetProfiles.Remove(scopedKey);
+            if (!isDefault)
+            {
+                SongPresetProfiles[scopedKey] = new SongPlaybackProfile
+                {
+                    Speed = clampedSpeed,
+                    TransposeSemitones = clampedTrans,
+                    OctaveShift = clampedOct,
+                    EnabledTrackIndices = tracksList
+                };
+            }
+            return;
+        }
+
+        SongProfiles ??= new Dictionary<string, SongPlaybackProfile>(StringComparer.OrdinalIgnoreCase);
         var existingKeys = SongProfiles.Keys
             .Where(k => NormalizePath(k).Equals(norm, StringComparison.OrdinalIgnoreCase))
             .ToList();
         foreach (var k in existingKeys) SongProfiles.Remove(k);
 
-        double clampedSpeed = Math.Round(Math.Clamp(speed, 0.5, 2.0), 2);
-        int clampedTrans = Math.Clamp(transposeSemitones, -12, 12);
-        int clampedOct = Math.Clamp(octaveShift, -2, 2);
-
-        if (Math.Abs(clampedSpeed - 1.0) < 0.001 && clampedTrans == 0 && clampedOct == 0)
-            return;
+        if (isDefault) return;
 
         SongProfiles[norm] = new SongPlaybackProfile
         {
             Speed = clampedSpeed,
             TransposeSemitones = clampedTrans,
-            OctaveShift = clampedOct
+            OctaveShift = clampedOct,
+            EnabledTrackIndices = tracksList
         };
     }
 
@@ -338,6 +390,21 @@ public sealed class AppConfig
             foreach (var k in deadProfileKeys)
             {
                 SongProfiles.Remove(k);
+                changed = true;
+            }
+        }
+
+        if (SongPresetProfiles != null && SongPresetProfiles.Count > 0)
+        {
+            var deadScopedKeys = SongPresetProfiles.Keys.Where(k =>
+            {
+                int sep = k.LastIndexOf('|');
+                string pathPart = sep > 0 ? k[..sep] : k;
+                return string.IsNullOrWhiteSpace(pathPart) || !File.Exists(pathPart);
+            }).ToList();
+            foreach (var k in deadScopedKeys)
+            {
+                SongPresetProfiles.Remove(k);
                 changed = true;
             }
         }
@@ -406,6 +473,7 @@ public static class ConfigStore
     }
 
     public static string ConfigPath => Path.Combine(DataDirectory, "config.json");
+    public static string LibraryMetaCachePath => Path.Combine(DataDirectory, "library_meta_cache.json");
     public static string SampleMidiDirectory => Path.Combine(DataDirectory, "SampleMidis");
     public static string OnlineDownloadsDirectory => Path.Combine(DataDirectory, "OnlineDownloads");
     public static string WebDavSyncedDirectory => Path.Combine(DataDirectory, "WebDavSynced");
@@ -459,6 +527,12 @@ public static class ConfigStore
         cfg.SongProfiles = cfg.SongProfiles == null
             ? new Dictionary<string, SongPlaybackProfile>(StringComparer.OrdinalIgnoreCase)
             : new Dictionary<string, SongPlaybackProfile>(cfg.SongProfiles, StringComparer.OrdinalIgnoreCase);
+        cfg.SongPresetProfiles = cfg.SongPresetProfiles == null
+            ? new Dictionary<string, SongPlaybackProfile>(StringComparer.OrdinalIgnoreCase)
+            : new Dictionary<string, SongPlaybackProfile>(cfg.SongPresetProfiles, StringComparer.OrdinalIgnoreCase);
+        cfg.ChordSpreadMs = Math.Clamp(cfg.ChordSpreadMs, 0, 25);
+        cfg.HumanizeMs = Math.Clamp(cfg.HumanizeMs, 0, 15);
+        cfg.SameKeyGapMs = Math.Clamp(cfg.SameKeyGapMs, 4, 50);
         cfg.MainWindowRect ??= new SavedWindowRect();
         cfg.FloatingBarRect ??= new SavedWindowRect();
         cfg.SmartTransposeThresholdPercent = Math.Clamp(cfg.SmartTransposeThresholdPercent, 50, 99);

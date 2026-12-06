@@ -109,8 +109,35 @@ public sealed class PlaybackOptions
     public NotePressMode PressMode { get; set; } = NotePressMode.Tap;
     public int TapDurationMs { get; set; } = 35;                  // 短按时长
     public int MaxHoldDurationMs { get; set; } = 1800;            // 延音上限，避免粘键
+    public int ChordSpreadMs { get; set; } = 0;                   // 和弦微错峰 (0..25ms，防吞键/琶音感)
+    public int HumanizeMs { get; set; } = 0;                      // 拟人化时值微扰 (0..15ms)
+    public int SameKeyGapMs { get; set; } = 12;                   // 同键重按保护间隔 (4..50ms)
+    public double? LoopStartMs { get; set; }                      // A-B 循环起点 (ms)
+    public double? LoopEndMs { get; set; }                        // A-B 循环终点 (ms)
     public bool SkipDrums { get; set; } = true;
     public bool OnlyWhenGameFocused { get; set; } = false;
     public bool IgnoreSelfWindow { get; set; } = true;
     public HashSet<int>? EnabledTrackIndices { get; set; }
+
+    public PlaybackOptions Clone() => new()
+    {
+        Speed = Speed,
+        TransposeSemitones = TransposeSemitones,
+        OctaveShift = OctaveShift,
+        CountdownSeconds = CountdownSeconds,
+        OutOfRange = OutOfRange,
+        Semitone = Semitone,
+        PressMode = PressMode,
+        TapDurationMs = TapDurationMs,
+        MaxHoldDurationMs = MaxHoldDurationMs,
+        ChordSpreadMs = ChordSpreadMs,
+        HumanizeMs = HumanizeMs,
+        SameKeyGapMs = SameKeyGapMs,
+        LoopStartMs = LoopStartMs,
+        LoopEndMs = LoopEndMs,
+        SkipDrums = SkipDrums,
+        OnlyWhenGameFocused = OnlyWhenGameFocused,
+        IgnoreSelfWindow = IgnoreSelfWindow,
+        EnabledTrackIndices = EnabledTrackIndices != null ? new HashSet<int>(EnabledTrackIndices) : null
+    };
 }

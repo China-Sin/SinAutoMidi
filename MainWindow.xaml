@@ -503,6 +503,7 @@
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
 
                         <!-- Title + Meta + Active Keys + Favorite -->
@@ -605,9 +606,43 @@
                                     Style="{StaticResource GhostButton}" Click="BtnRepeatMode_Click"/>
                         </Grid>
 
+                        <!-- Local MIDI Preview & A-B Loop Bar -->
+                        <Grid Grid.Row="5" Margin="0,8,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button x:Name="BtnPreviewToggle" Content="🔊 试听" ToolTip="在桌面直接用系统 MIDI 音源试听（无需切入游戏）"
+                                        Style="{StaticResource GhostButton}" Padding="8,3" FontSize="11.5" Margin="0,0,4,0"
+                                        Click="BtnPreviewToggle_Click"/>
+                                <Button x:Name="BtnPreviewMode" Content="映射效果" ToolTip="点击切换试听模式：映射效果（当前21/36键+移调） / 原曲音高"
+                                        Style="{StaticResource GhostButton}" Padding="7,3" FontSize="11"
+                                        Click="BtnPreviewMode_Click"/>
+                            </StackPanel>
+
+                            <TextBlock x:Name="TxtLoopRange" Grid.Column="1" Text="" FontSize="11" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Right"
+                                       VerticalAlignment="Center" Margin="6,0,6,0" TextTrimming="CharacterEllipsis"/>
+
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button x:Name="BtnSetLoopA" Content="设A" ToolTip="将当前进度设为 A-B 循环起点"
+                                        Style="{StaticResource GhostButton}" Padding="6,3" FontSize="11" Margin="0,0,3,0"
+                                        Click="BtnSetLoopA_Click"/>
+                                <Button x:Name="BtnSetLoopB" Content="设B" ToolTip="将当前进度设为 A-B 循环终点"
+                                        Style="{StaticResource GhostButton}" Padding="6,3" FontSize="11" Margin="0,0,3,0"
+                                        Click="BtnSetLoopB_Click"/>
+                                <Button x:Name="BtnClearLoop" Content="✕" ToolTip="清除 A-B 区间循环"
+                                        Style="{StaticResource GhostButton}" Padding="6,3" FontSize="11"
+                                        Visibility="Collapsed" Click="BtnClearLoop_Click"/>
+                            </StackPanel>
+                        </Grid>
+
                         <!-- Quick Speed / Transpose / Octave + Active Parameters Summary -->
-                        <Border Grid.Row="5" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="0,1,0,0"
-                                Margin="0,12,0,0" Padding="0,10,0,0">
+                        <Border Grid.Row="6" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="0,1,0,0"
+                                Margin="0,10,0,0" Padding="0,10,0,0">
                             <StackPanel>
                                 <!-- Quick Speed Slider -->
                                 <Grid Margin="0,0,0,8">

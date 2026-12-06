@@ -4,7 +4,15 @@ namespace MidiAutoPlayer.Core;
 
 public sealed class PlaybackEngine : IDisposable
 {
-    private readonly record struct ScheduledAction(double TimeMs, bool IsDown, KeyBinding Binding);
+    internal enum ActionKind
+    {
+        ModifiedKeyUp = 0,
+        NormalKeyUp = 1,
+        NormalKeyDown = 2,
+        ModifiedKeyDown = 3
+    }
+
+    internal readonly record struct ScheduledAction(double TimeMs, bool IsDown, KeyBinding Binding, ActionKind Kind);
 
     private readonly object _stateLock = new();
     private CancellationTokenSource? _cts;
@@ -14,6 +22,7 @@ public sealed class PlaybackEngine : IDisposable
     private MidiSongData? _currentSong;
     private KeyMapPreset? _currentPreset;
     private PlaybackOptions _options = new();
+    private volatile bool _scheduleDirty;
     private double _currentPositionMs;
     private PlaybackState _state = PlaybackState.Stopped;
     private bool _disposed;
@@ -36,6 +45,7 @@ public sealed class PlaybackEngine : IDisposable
         {
             _currentSong = song;
             _currentPositionMs = 0;
+            _scheduleDirty = false;
         }
         ProgressUpdated?.Invoke(0, song.DurationMs);
     }
@@ -45,7 +55,11 @@ public sealed class PlaybackEngine : IDisposable
         lock (_stateLock)
         {
             _currentPreset = preset;
-            _options = options;
+            _options = options.Clone();
+            if (_state == PlaybackState.Playing || _state == PlaybackState.CountingDown)
+            {
+                _scheduleDirty = true;
+            }
         }
     }
 
@@ -57,13 +71,19 @@ public sealed class PlaybackEngine : IDisposable
             return;
         }
 
-        StartInternal(preset, options, fromMs: _state == PlaybackState.Paused ? _currentPositionMs : 0, skipCountdown: false);
+        double startAt = _state == PlaybackState.Paused ? _currentPositionMs : 0;
+        if (_state != PlaybackState.Paused && HasValidLoop(options))
+        {
+            startAt = options.LoopStartMs!.Value;
+        }
+        StartInternal(preset, options, fromMs: startAt, skipCountdown: false);
     }
 
     public void StartFromBeginning(KeyMapPreset preset, PlaybackOptions options, bool skipCountdown = false)
     {
         Stop();
-        StartInternal(preset, options, fromMs: 0, skipCountdown: skipCountdown);
+        double startAt = HasValidLoop(options) ? options.LoopStartMs!.Value : 0;
+        StartInternal(preset, options, fromMs: startAt, skipCountdown: skipCountdown);
     }
 
     public void Seek(double targetMs, KeyMapPreset preset, PlaybackOptions options)
@@ -101,20 +121,29 @@ public sealed class PlaybackEngine : IDisposable
         StopWorkerOnly();
         Win32Input.ReleaseAllKeys();
         _currentPositionMs = 0;
+        _scheduleDirty = false;
         ActiveKeysChanged?.Invoke(string.Empty);
         SetState(PlaybackState.Stopped);
         if (_currentSong != null)
             ProgressUpdated?.Invoke(0, _currentSong.DurationMs);
     }
 
+    private static bool HasValidLoop(PlaybackOptions options) =>
+        options.LoopStartMs.HasValue &&
+        options.LoopEndMs.HasValue &&
+        options.LoopEndMs.Value > options.LoopStartMs.Value + 200;
+
     private void StartInternal(KeyMapPreset preset, PlaybackOptions options, double fromMs, bool skipCountdown)
     {
         MidiSongData? song;
+        PlaybackOptions snapshot;
         lock (_stateLock)
         {
             song = _currentSong;
             _currentPreset = preset;
-            _options = options;
+            snapshot = options.Clone();
+            _options = snapshot;
+            _scheduleDirty = false;
         }
         if (song == null) return;
 
@@ -122,10 +151,10 @@ public sealed class PlaybackEngine : IDisposable
         var cts = new CancellationTokenSource();
         _cts = cts;
 
-        var actions = BuildSchedule(song, preset, options, fromMs);
+        var actions = BuildSchedule(song, preset, snapshot, fromMs);
         var token = cts.Token;
 
-        _worker = new Thread(() => RunLoop(song, preset, options, actions, fromMs, skipCountdown, token))
+        _worker = new Thread(() => RunLoop(song, preset, snapshot, actions, fromMs, skipCountdown, token))
         {
             IsBackground = true,
             Priority = ThreadPriority.AboveNormal,
@@ -134,56 +163,132 @@ public sealed class PlaybackEngine : IDisposable
         _worker.Start();
     }
 
-    private static List<ScheduledAction> BuildSchedule(MidiSongData song, KeyMapPreset preset, PlaybackOptions options, double fromMs)
+    internal static List<ScheduledAction> BuildSchedule(
+        MidiSongData song,
+        KeyMapPreset preset,
+        PlaybackOptions options,
+        double fromMs)
     {
-        var list = new List<ScheduledAction>(song.Notes.Count * 2);
-        var lastUpByVk = new Dictionary<ushort, double>();
         int tapMs = Math.Clamp(options.TapDurationMs, 15, 150);
         int maxHold = Math.Clamp(options.MaxHoldDurationMs, 100, 5000);
+        int chordSpread = Math.Clamp(options.ChordSpreadMs, 0, 25);
+        int humanize = Math.Clamp(options.HumanizeMs, 0, 15);
+        int sameKeyGap = Math.Clamp(options.SameKeyGapMs, 4, 50);
 
+        double? loopEnd = HasValidLoop(options) ? options.LoopEndMs!.Value : null;
+
+        // 1. Collect mapped notes in time window
+        var mapped = new List<(MidiNoteEvent Note, KeyBinding Binding)>(song.Notes.Count);
         foreach (var note in song.Notes)
         {
             if (note.StartMs < fromMs - 1) continue;
+            if (loopEnd.HasValue && note.StartMs >= loopEnd.Value) continue;
             if (options.SkipDrums && note.IsDrum) continue;
             if (options.EnabledTrackIndices != null && !options.EnabledTrackIndices.Contains(note.TrackIndex)) continue;
 
             var binding = PitchMapper.MapNote(note.Pitch, preset, options);
             if (binding == null) continue;
+            mapped.Add((note, binding));
+        }
 
+        // Sort by StartMs, then Pitch ascending so chord spread naturally rolls low -> high
+        mapped.Sort((a, b) =>
+        {
+            int c = a.Note.StartMs.CompareTo(b.Note.StartMs);
+            return c != 0 ? c : a.Note.Pitch.CompareTo(b.Note.Pitch);
+        });
+
+        var list = new List<ScheduledAction>(mapped.Count * 2);
+        var lastUpByVk = new Dictionary<ushort, double>();
+        var rng = humanize > 0 ? new Random(1337) : null;
+
+        int chordIndex = 0;
+        double chordAnchorMs = double.NegativeInfinity;
+        int lastModUpIndex = -1;
+        double lastModStartMs = -1;
+
+        for (int m = 0; m < mapped.Count; m++)
+        {
+            var (note, binding) = mapped[m];
             double start = note.StartMs;
-            double end = options.PressMode == NotePressMode.Tap
-                ? start + tapMs
-                : start + Math.Clamp(note.DurationMs, 25, maxHold);
 
-            // Prevent overlapping identical key (insert 12ms release gap before re-trigger)
-            if (lastUpByVk.TryGetValue(binding.VkCode, out double prevUp) && prevUp > start - 12)
+            // Optional chord micro-spread (prevents game single-frame key dropping & adds natural strum)
+            if (chordSpread > 0)
             {
-                // Trim previous up event for this key so re-press registers cleanly
+                if (start - chordAnchorMs <= 2.0)
+                {
+                    chordIndex++;
+                    start += chordIndex * chordSpread;
+                }
+                else
+                {
+                    chordAnchorMs = start;
+                    chordIndex = 0;
+                }
+            }
+
+            // Optional subtle humanization jitter
+            if (rng != null && humanize > 0)
+            {
+                double jitter = (rng.NextDouble() * 2.0 - 1.0) * humanize;
+                start = Math.Max(fromMs, start + jitter);
+            }
+
+            bool hasMod = binding.Shift || binding.Ctrl || binding.Alt;
+            double end = hasMod
+                ? start + Math.Clamp(tapMs, 18, 60)
+                : options.PressMode == NotePressMode.Tap
+                    ? start + tapMs
+                    : start + Math.Clamp(note.DurationMs, 25, maxHold);
+
+            if (loopEnd.HasValue && end > loopEnd.Value)
+            {
+                end = Math.Max(start + 12, loopEnd.Value - 2);
+            }
+
+            // If a normal key starts while a previous modified key is still holding Shift/Ctrl/Alt,
+            // trim the previous modified key release slightly earlier so modifiers don't bleed onto the normal key.
+            if (!hasMod && lastModUpIndex >= 0 && lastModUpIndex < list.Count && list[lastModUpIndex].TimeMs >= start)
+            {
+                double trimmed = Math.Max(lastModStartMs + 10, start - 3);
+                list[lastModUpIndex] = list[lastModUpIndex] with { TimeMs = trimmed };
+            }
+
+            // Prevent overlapping identical key (insert configurable release gap before re-trigger)
+            if (lastUpByVk.TryGetValue(binding.VkCode, out double prevUp) && prevUp > start - sameKeyGap)
+            {
                 for (int i = list.Count - 1; i >= 0; i--)
                 {
                     if (!list[i].IsDown && list[i].Binding.VkCode == binding.VkCode)
                     {
-                        double newUp = Math.Max(list[i].TimeMs - 15, start - 12);
+                        double newUp = Math.Max(list[i].TimeMs - (sameKeyGap + 3), start - sameKeyGap);
                         list[i] = list[i] with { TimeMs = Math.Max(0, newUp) };
                         break;
                     }
                 }
             }
 
-            list.Add(new ScheduledAction(start, true, binding));
-            if (!binding.Shift && !binding.Ctrl && !binding.Alt)
+            if (hasMod)
             {
-                list.Add(new ScheduledAction(end, false, binding));
+                list.Add(new ScheduledAction(start, true, binding, ActionKind.ModifiedKeyDown));
+                list.Add(new ScheduledAction(end, false, binding, ActionKind.ModifiedKeyUp));
+                lastModUpIndex = list.Count - 1;
+                lastModStartMs = start;
+            }
+            else
+            {
+                list.Add(new ScheduledAction(start, true, binding, ActionKind.NormalKeyDown));
+                list.Add(new ScheduledAction(end, false, binding, ActionKind.NormalKeyUp));
             }
             lastUpByVk[binding.VkCode] = end;
         }
 
-        // Sort: at equal timestamps, KeyUp runs before KeyDown
+        // Sort: at equal timestamps -> ModifiedKeyUp, NormalKeyUp, NormalKeyDown, ModifiedKeyDown
         list.Sort((a, b) =>
         {
             int c = a.TimeMs.CompareTo(b.TimeMs);
             if (c != 0) return c;
-            return a.IsDown.CompareTo(b.IsDown);
+            return ((int)a.Kind).CompareTo((int)b.Kind);
         });
         return list;
     }
@@ -214,6 +319,19 @@ public sealed class PlaybackEngine : IDisposable
             }
 
             if (ct.IsCancellationRequested) return;
+
+            // Pick up any option changes made during countdown
+            if (_scheduleDirty)
+            {
+                lock (_stateLock)
+                {
+                    if (_currentPreset != null) preset = _currentPreset;
+                    options = _options.Clone();
+                    _scheduleDirty = false;
+                }
+                actions = BuildSchedule(song, preset, options, fromMs);
+            }
+
             SetState(PlaybackState.Playing);
             StatusMessage?.Invoke($"正在演奏：{song.Title}");
 
@@ -221,12 +339,61 @@ public sealed class PlaybackEngine : IDisposable
             var sw = Stopwatch.StartNew();
             double lastProgressEmit = -100;
             var activeKeyLabels = new HashSet<string>();
+            var batchBuffer = new List<(ushort Vk, bool KeyUp)>(16);
 
             int idx = 0;
             while (!ct.IsCancellationRequested)
             {
                 double songPosMs = fromMs + sw.Elapsed.TotalMilliseconds * speed;
                 _currentPositionMs = Math.Min(songPosMs, song.DurationMs);
+
+                // Live hot-reload of speed / transpose / octave / tracks / preset / A-B loop during playback
+                if (_scheduleDirty)
+                {
+                    lock (_stateLock)
+                    {
+                        if (_currentPreset != null) preset = _currentPreset;
+                        options = _options.Clone();
+                        _scheduleDirty = false;
+                    }
+                    Win32Input.ReleaseAllKeys();
+                    if (activeKeyLabels.Count > 0)
+                    {
+                        activeKeyLabels.Clear();
+                        ActiveKeysChanged?.Invoke(string.Empty);
+                    }
+                    speed = Math.Clamp(options.Speed, 0.25, 3.0);
+                    fromMs = _currentPositionMs;
+                    if (HasValidLoop(options) && (fromMs < options.LoopStartMs!.Value || fromMs >= options.LoopEndMs!.Value))
+                    {
+                        fromMs = options.LoopStartMs!.Value;
+                        _currentPositionMs = fromMs;
+                    }
+                    actions = BuildSchedule(song, preset, options, fromMs);
+                    idx = 0;
+                    sw.Restart();
+                    lastProgressEmit = -100;
+                    continue;
+                }
+
+                // A-B Loop boundary check
+                if (HasValidLoop(options) && songPosMs >= options.LoopEndMs!.Value)
+                {
+                    Win32Input.ReleaseAllKeys();
+                    if (activeKeyLabels.Count > 0)
+                    {
+                        activeKeyLabels.Clear();
+                        ActiveKeysChanged?.Invoke(string.Empty);
+                    }
+                    fromMs = options.LoopStartMs!.Value;
+                    _currentPositionMs = fromMs;
+                    actions = BuildSchedule(song, preset, options, fromMs);
+                    idx = 0;
+                    sw.Restart();
+                    lastProgressEmit = -100;
+                    ProgressUpdated?.Invoke(fromMs, song.DurationMs);
+                    continue;
+                }
 
                 if (sw.Elapsed.TotalMilliseconds - lastProgressEmit >= 80)
                 {
@@ -236,6 +403,11 @@ public sealed class PlaybackEngine : IDisposable
 
                 if (idx >= actions.Count)
                 {
+                    if (HasValidLoop(options))
+                    {
+                        Thread.Sleep(10);
+                        continue;
+                    }
                     if (songPosMs >= song.DurationMs + 120)
                         break;
                     Thread.Sleep(15);
@@ -263,34 +435,53 @@ public sealed class PlaybackEngine : IDisposable
 
                 bool canSend = ShouldSendInput(preset, options);
                 bool keysChanged = false;
+                batchBuffer.Clear();
 
                 while (idx < actions.Count && actions[idx].TimeMs <= songPosMs + 1.0)
                 {
                     var act = actions[idx++];
                     var b = act.Binding;
 
-                    if (act.IsDown)
+                    switch (act.Kind)
                     {
-                        if (canSend)
-                        {
-                            if (b.Shift || b.Ctrl || b.Alt)
+                        case ActionKind.NormalKeyDown:
+                            if (canSend) batchBuffer.Add((b.VkCode, false));
+                            activeKeyLabels.Add(b.KeyName);
+                            keysChanged = true;
+                            break;
+
+                        case ActionKind.NormalKeyUp:
+                            batchBuffer.Add((b.VkCode, true));
+                            activeKeyLabels.Remove(b.KeyName);
+                            keysChanged = true;
+                            break;
+
+                        case ActionKind.ModifiedKeyDown:
+                            if (canSend)
                             {
-                                Win32Input.SendModifiedTap(b, Math.Clamp(options.TapDurationMs, 18, 60));
+                                if (b.Ctrl) batchBuffer.Add((Win32Input.VK_LCONTROL, false));
+                                if (b.Alt) batchBuffer.Add((Win32Input.VK_LMENU, false));
+                                if (b.Shift) batchBuffer.Add((Win32Input.VK_LSHIFT, false));
+                                batchBuffer.Add((b.VkCode, false));
                             }
-                            else
-                            {
-                                Win32Input.SendKeyDown(b.VkCode);
-                            }
-                        }
-                        activeKeyLabels.Add(b.KeyName);
-                        keysChanged = true;
+                            activeKeyLabels.Add(b.KeyName);
+                            keysChanged = true;
+                            break;
+
+                        case ActionKind.ModifiedKeyUp:
+                            batchBuffer.Add((b.VkCode, true));
+                            if (b.Shift) batchBuffer.Add((Win32Input.VK_LSHIFT, true));
+                            if (b.Alt) batchBuffer.Add((Win32Input.VK_LMENU, true));
+                            if (b.Ctrl) batchBuffer.Add((Win32Input.VK_LCONTROL, true));
+                            activeKeyLabels.Remove(b.KeyName);
+                            keysChanged = true;
+                            break;
                     }
-                    else
-                    {
-                        Win32Input.SendKeyUp(b.VkCode);
-                        activeKeyLabels.Remove(b.KeyName);
-                        keysChanged = true;
-                    }
+                }
+
+                if (batchBuffer.Count > 0)
+                {
+                    Win32Input.SendKeyEvents(batchBuffer);
                 }
 
                 if (keysChanged)

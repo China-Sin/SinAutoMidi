@@ -102,6 +102,51 @@
                     </StackPanel>
 
                     <Border Height="1" Background="{DynamicResource BorderBrushSubtle}" Margin="0,4,0,10"/>
+                    <TextBlock Text="防吞键与拟人化微调" FontWeight="SemiBold" Margin="0,0,0,8"/>
+
+                    <Grid Margin="0,0,0,7">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="86"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="52"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="和弦微错峰" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"
+                                   ToolTip="同时按多个和弦音时按低到高依次错开的毫秒数（0=关闭，建议 3~8ms 可防游戏吞键并增加自然琶音感）"/>
+                        <Slider x:Name="SldChordSpread" Grid.Column="1" Minimum="0" Maximum="25" Value="0"
+                                TickFrequency="1" IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                ValueChanged="SldTimingTuning_ValueChanged"/>
+                        <TextBlock x:Name="TxtChordSpreadVal" Grid.Column="2" Text="关闭" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                    </Grid>
+
+                    <Grid Margin="0,0,0,7">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="86"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="52"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="拟人化抖动" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"
+                                   ToolTip="给音符起拍加入极轻微随机偏移（0=精准机械拍，建议 2~6ms 模拟真人弹奏）"/>
+                        <Slider x:Name="SldHumanize" Grid.Column="1" Minimum="0" Maximum="15" Value="0"
+                                TickFrequency="1" IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                ValueChanged="SldTimingTuning_ValueChanged"/>
+                        <TextBlock x:Name="TxtHumanizeVal" Grid.Column="2" Text="关闭" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                    </Grid>
+
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="86"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="52"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="同键重按间隔" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"
+                                   ToolTip="同一按键连续触发前的最小松开间隔（默认 12ms，游戏漏音时可适当调大至 18~25ms）"/>
+                        <Slider x:Name="SldSameKeyGap" Grid.Column="1" Minimum="4" Maximum="40" Value="12"
+                                TickFrequency="1" IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                ValueChanged="SldTimingTuning_ValueChanged"/>
+                        <TextBlock x:Name="TxtSameKeyGapVal" Grid.Column="2" Text="12 ms" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                    </Grid>
+
+                    <Border Height="1" Background="{DynamicResource BorderBrushSubtle}" Margin="0,2,0,10"/>
                     <Grid Margin="0,0,0,8">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="86"/>
