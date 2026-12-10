@@ -494,7 +494,7 @@ public partial class MainWindow
 
     private void BtnImportFolder_Click(object sender, RoutedEventArgs e)
     {
-        var dlg = new OpenFolderDialog { Title = "选择包含 .mid / .midi 曲谱的文件夹" };
+        var dlg = new OpenFolderDialog { Title = "选择包含 .mid / .skysheet / .genshinsheet / .json 曲谱的文件夹" };
         if (dlg.ShowDialog() == true && !string.IsNullOrWhiteSpace(dlg.FolderName))
         {
             if (!_config.LibraryFolders.Contains(dlg.FolderName, StringComparer.OrdinalIgnoreCase))
@@ -538,8 +538,8 @@ public partial class MainWindow
     {
         var dlg = new OpenFileDialog
         {
-            Title = "选择 MIDI / 五线谱 PDF / MusicXML 曲谱文件",
-            Filter = "曲谱文件 (*.mid;*.midi;*.pdf;*.mxl;*.musicxml;*.xml)|*.mid;*.midi;*.pdf;*.mxl;*.musicxml;*.xml|MIDI 曲谱 (*.mid;*.midi)|*.mid;*.midi|五线谱 PDF / 图片 (*.pdf;*.png;*.jpg)|*.pdf;*.png;*.jpg;*.jpeg|所有文件 (*.*)|*.*",
+            Title = "选择 MIDI / 社区琴谱 (.skysheet/.genshinsheet/.json) / PDF / MusicXML",
+            Filter = "全部支持曲谱 (*.mid;*.midi;*.skysheet;*.genshinsheet;*.json;*.pdf;*.mxl;*.musicxml;*.xml)|*.mid;*.midi;*.skysheet;*.genshinsheet;*.json;*.pdf;*.mxl;*.musicxml;*.xml|MIDI 曲谱 (*.mid;*.midi)|*.mid;*.midi|社区琴谱 (*.skysheet;*.genshinsheet;*.json)|*.skysheet;*.genshinsheet;*.json|五线谱 PDF / 图片 (*.pdf;*.png;*.jpg)|*.pdf;*.png;*.jpg;*.jpeg|所有文件 (*.*)|*.*",
             Multiselect = true
         };
         if (dlg.ShowDialog() == true)
@@ -571,6 +571,22 @@ public partial class MainWindow
                         _config.ImportedFiles.Add(p);
                     firstAdded ??= p;
                     addedFiles++;
+                }
+                else if (CommunitySheetParser.IsCommunitySheetExtension(p))
+                {
+                    try
+                    {
+                        _ = CommunitySheetParser.ParseFile(p);
+                        _config.UnexcludeFile(p);
+                        if (!_config.ImportedFiles.Contains(p, StringComparer.OrdinalIgnoreCase))
+                            _config.ImportedFiles.Add(p);
+                        firstAdded ??= p;
+                        addedFiles++;
+                    }
+                    catch (Exception ex)
+                    {
+                        SetStatus($"社区琴谱解析失败（{Path.GetFileName(p)}）：{ex.Message}", StatusLevel.Warning);
+                    }
                 }
                 else if (PdfSheetConverterService.IsMusicXml(p))
                 {

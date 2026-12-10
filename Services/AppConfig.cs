@@ -605,23 +605,30 @@ public static class ConfigStore
         {
             if (string.IsNullOrWhiteSpace(path)) return;
             string ext = Path.GetExtension(path);
-            if (!ext.Equals(".mid", StringComparison.OrdinalIgnoreCase) &&
-                !ext.Equals(".midi", StringComparison.OrdinalIgnoreCase))
+            bool isMidi = ext.Equals(".mid", StringComparison.OrdinalIgnoreCase)
+                       || ext.Equals(".midi", StringComparison.OrdinalIgnoreCase);
+            bool isSheet = !isMidi && CommunitySheetParser.IsCommunitySheetExtension(path);
+            if (!isMidi && !isSheet)
                 return;
             if (!File.Exists(path)) return;
             string full = Path.GetFullPath(path);
             if (excluded.Contains(full)) return;
+            if (isSheet && !CommunitySheetParser.IsLikelySheetFile(full)) return;
             if (seen.Add(full)) result.Add(full);
         }
 
+        string[] patterns = ["*.mid*", "*.skysheet", "*.genshinsheet", "*.json"];
         foreach (var folder in folders)
         {
             if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder)) continue;
             try
             {
-                foreach (var f in Directory.EnumerateFiles(folder, "*.mid*", SearchOption.AllDirectories))
+                foreach (var pattern in patterns)
                 {
-                    TryAdd(f);
+                    foreach (var f in Directory.EnumerateFiles(folder, pattern, SearchOption.AllDirectories))
+                    {
+                        TryAdd(f);
+                    }
                 }
             }
             catch { }

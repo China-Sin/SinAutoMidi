@@ -14,9 +14,9 @@
 - **内置多源全长在线曲库（免费直下）**
   - 聚合 Chimomo 云端曲库、Lyre 玩家共享库、POP909 华语流行钢琴库、GitHub 精选 26 曲库 + 全站实时搜库、VGMusic、BitMidi、Midis101、MidiWorld，全部为完整曲目，支持中英文歌手/曲名别名扩展与翻页浏览。
   - 可选登录 GitHub Token 解锁 5000 次/小时 API 额度（采用 Windows DPAPI 本地加密保存）；支持浏览器下载文件夹 `.mid` 自动入库及 B 站一键搜谱。
-- **本地五线谱 PDF / MusicXML 转多轨 MIDI**
-  - 支持导入高清五线谱 `.pdf` / `.png` / `.jpg` 及 `.mxl` / `.musicxml` 文件，自动拆分左右手双轨并转换入库。
-  - 内置开源五线谱识谱引擎 Audiveris 5.11.0 离线集成（软件内一键自动下载便携版，无需安装 Java），支持谱面速度文本自动解析、反复记号展开及手动指定 BPM。
+- **多格式曲谱原生兼容（MIDI + 社区琴谱 + PDF / MusicXML）**
+  - 原生直读社区流行琴谱 **`.skysheet` / `.genshinsheet` / `.json`**（兼容 Sky Studio / Genshin Music Nightly 经典 `songNotes`、v2+ `columns` / `notes` 编曲谱及 ToneJS MidiJSON），自动按声部分轨，支持目录监听、拖拽导入与浏览器下载自动入库。
+  - 支持导入高清五线谱 `.pdf` / `.png` / `.jpg` 及 `.mxl` / `.musicxml` 文件，自动拆分左右手双轨并转换入库；内置开源五线谱识谱引擎 Audiveris 5.11.0 离线集成（软件内一键自动下载便携版，无需安装 Java）。
 - **精细演奏控制 & 零依赖本地试听**
   - 多轨 MIDI 解析（含 CC64 延音踏板、曲中变速、单轨宽音域钢琴自动分左右手、一键「仅主旋律」/「非鼓轨」）。
   - 内置零依赖本地 MIDI 试听（直接调用系统内置音源），支持在桌面实时试听**映射效果（当前键位+移调）**或**原曲音高**，无需切入游戏即可试听调音。

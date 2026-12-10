@@ -87,7 +87,10 @@ public sealed class LibraryFolderWatcher : IDisposable
         string ext = Path.GetExtension(path);
         return string.IsNullOrEmpty(ext)
             || ext.Equals(".mid", StringComparison.OrdinalIgnoreCase)
-            || ext.Equals(".midi", StringComparison.OrdinalIgnoreCase);
+            || ext.Equals(".midi", StringComparison.OrdinalIgnoreCase)
+            || ext.Equals(".skysheet", StringComparison.OrdinalIgnoreCase)
+            || ext.Equals(".genshinsheet", StringComparison.OrdinalIgnoreCase)
+            || ext.Equals(".json", StringComparison.OrdinalIgnoreCase);
     }
 
     private void ScheduleNotify()

@@ -184,7 +184,7 @@
                         <!-- Search Box -->
                         <Grid Grid.Row="1" Margin="0,0,0,8">
                             <TextBox x:Name="TxtSearch" TextChanged="TxtSearch_TextChanged"/>
-                            <TextBlock x:Name="TxtSearchPlaceholder" Text="搜索曲名...（支持拖入 .mid / 五线谱 .pdf / .mxl）"
+                            <TextBlock x:Name="TxtSearchPlaceholder" Text="搜索曲名...（支持拖入 .mid / .skysheet / .genshinsheet / .json / .pdf）"
                                        Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12"
                                        Margin="11,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
                         </Grid>
@@ -408,7 +408,7 @@
                                     </Grid.ColumnDefinitions>
                                     <StackPanel VerticalAlignment="Center">
                                         <TextBlock Text="📁 导入本地曲谱目录" FontWeight="SemiBold" FontSize="13.5"/>
-                                        <TextBlock Text="扫描并持续监听文件夹中的 .mid / .midi 文件，删除或新增时自动同步"
+                                        <TextBlock Text="扫描并持续监听文件夹中的 .mid / .skysheet / .genshinsheet / .json 琴谱，增删自动同步"
                                                    FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0" TextWrapping="Wrap"/>
                                     </StackPanel>
                                     <Button Grid.Column="1" Content="导入目录" Style="{StaticResource PrimaryButton}"
@@ -426,7 +426,7 @@
                                     </Grid.ColumnDefinitions>
                                     <StackPanel VerticalAlignment="Center">
                                         <TextBlock Text="🎵 添加单个 / 多个曲谱文件" FontWeight="SemiBold" FontSize="13.5"/>
-                                        <TextBlock Text="支持 .mid / .midi / MusicXML (.mxl) / 五线谱 .pdf，也可直接拖入窗口"
+                                        <TextBlock Text="支持 .mid / .skysheet / .genshinsheet / .json / MusicXML / 五线谱 .pdf，也可直接拖入窗口"
                                                    FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0" TextWrapping="Wrap"/>
                                     </StackPanel>
                                     <Button Grid.Column="1" Content="选择文件" Style="{StaticResource GhostButton}"

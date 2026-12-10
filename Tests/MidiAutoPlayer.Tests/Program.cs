@@ -579,6 +579,95 @@ try
     Assert(m1 != null && m2 != null && File.Exists(cacheJsonPath) && m2.NoteCount == 4 && Math.Abs(m2.InitialBpm - 110.0) < 0.2,
         $"LibraryMetadataCache persists and reloads MIDI metadata (notes={m2?.NoteCount}, bpm={m2?.InitialBpm:0.0})");
 
+    // 10j. CommunitySheetParser (.skysheet / .genshinsheet / .json)
+    string sheetDir = Path.Combine(tempRoot, "sheets");
+    Directory.CreateDirectory(sheetDir);
+
+    // 1) Legacy Genshin 21-key multi-layer songNotes (.genshinsheet)
+    string genshinSheetPath = Path.Combine(sheetDir, "lyre_demo.genshinsheet");
+    string genshinJson = """
+        [
+          {
+            "name": "风物之歌",
+            "bpm": 120,
+            "pitchLevel": 0,
+            "isEncrypted": false,
+            "songNotes": [
+              { "time": 0, "key": "1Key0" },
+              { "time": 500, "key": "1Key14" },
+              { "time": 500, "key": "2Key7" },
+              { "time": 1000, "key": "2Key20" }
+            ]
+          }
+        ]
+        """;
+    File.WriteAllText(genshinSheetPath, genshinJson);
+    var parsedGenshin = MidiParser.ParseFile(genshinSheetPath);
+    Assert(parsedGenshin.Title == "风物之歌" && parsedGenshin.Tracks.Count == 2 && parsedGenshin.Notes.Count == 4 &&
+           parsedGenshin.Notes.Any(n => n.Pitch == 48) && parsedGenshin.Notes.Any(n => n.Pitch == 83),
+        $"CommunitySheetParser parses 21-key .genshinsheet with 2 layers and C3(48)..B5(83) range (tracks={parsedGenshin.Tracks.Count}, notes={parsedGenshin.Notes.Count})");
+
+    // 2) Sky 15-key (.skysheet) with pitchLevel=+2 (D major)
+    string skySheetPath = Path.Combine(sheetDir, "sky_demo.skysheet");
+    string skyJson = """
+        [
+          {
+            "name": "Sky Melody",
+            "bpm": 100,
+            "pitchLevel": 2,
+            "songNotes": [
+              { "time": 0, "key": "Key0" },
+              { "time": 400, "key": "Key14" }
+            ]
+          }
+        ]
+        """;
+    File.WriteAllText(skySheetPath, skyJson);
+    var parsedSky = MidiParser.ParseFile(skySheetPath);
+    Assert(parsedSky.Notes.Count == 2 && parsedSky.Notes[0].Pitch == 62 && parsedSky.Notes[1].Pitch == 86,
+        $"CommunitySheetParser parses 15-key .skysheet with pitchLevel=+2 -> D4(62) & D6(86) (got {parsedSky.Notes[0].Pitch}, {parsedSky.Notes[1].Pitch})");
+
+    // 3) Specy v2+ Composed columns format (.json) with binary string layer mask & tempoChanger
+    string composedJsonPath = Path.Combine(sheetDir, "composed_demo.json");
+    string composedJson = """
+        {
+          "name": "Composed Test",
+          "bpm": 120,
+          "pitch": "C",
+          "data": { "appName": "Genshin", "isComposedVersion": true },
+          "instruments": [{ "name": "Windsong Lyre" }, { "name": "Floral Zither" }],
+          "columns": [
+            [0, [[7, "10"], [0, "01"]]],
+            [1, [[14, "11"]]]
+          ]
+        }
+        """;
+    File.WriteAllText(composedJsonPath, composedJson);
+    var parsedComposed = MidiParser.ParseFile(composedJsonPath);
+    Assert(parsedComposed.Tracks.Count == 2 && parsedComposed.Tracks[0].Name == "Windsong Lyre" &&
+           parsedComposed.Tracks[1].Name == "Floral Zither" && parsedComposed.Notes.Count == 4 &&
+           Math.Abs(parsedComposed.Notes.Max(n => n.StartMs) - 500.0) < 1.0,
+        $"CommunitySheetParser parses Specy Composed columns with instrument names & binary layer masks (tracks={parsedComposed.Tracks.Count}, notes={parsedComposed.Notes.Count})");
+
+    // 4) Non-sheet .json is ignored by ScanMidiFiles, while .skysheet/.genshinsheet/sheet .json are included
+    string unrelatedJsonPath = Path.Combine(sheetDir, "config.json");
+    File.WriteAllText(unrelatedJsonPath, """{"IsDarkTheme": true, "Speed": 1.0}""");
+    var scannedSheets = ConfigStore.ScanMidiFiles([sheetDir], []);
+    Assert(scannedSheets.Count == 3 && !scannedSheets.Any(p => p.EndsWith("config.json", StringComparison.OrdinalIgnoreCase)),
+        $"ScanMidiFiles includes .genshinsheet/.skysheet/sheet .json and skips unrelated config.json (got {scannedSheets.Count})");
+
+    // 5) Encrypted sheet throws clear InvalidDataException
+    bool encryptedRejected = false;
+    try
+    {
+        CommunitySheetParser.ParseJson("""[{"name":"Secret","isEncrypted":true,"songNotes":[]}]""");
+    }
+    catch (InvalidDataException)
+    {
+        encryptedRejected = true;
+    }
+    Assert(encryptedRejected, "CommunitySheetParser rejects encrypted sheets with InvalidDataException");
+
     serverCts.Cancel();
     listener.Stop();
     await serverTask;

@@ -11,6 +11,7 @@
   <ItemGroup>
     <Compile Include="..\..\Core\MidiModels.cs" Link="Core\MidiModels.cs" />
     <Compile Include="..\..\Core\MidiParser.cs" Link="Core\MidiParser.cs" />
+    <Compile Include="..\..\Core\CommunitySheetParser.cs" Link="Core\CommunitySheetParser.cs" />
     <Compile Include="..\..\Core\MidiWriter.cs" Link="Core\MidiWriter.cs" />
     <Compile Include="..\..\Core\MusicXmlToMidiConverter.cs" Link="Core\MusicXmlToMidiConverter.cs" />
     <Compile Include="..\..\Core\KeyMapPreset.cs" Link="Core\KeyMapPreset.cs" />

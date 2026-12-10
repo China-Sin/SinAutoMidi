@@ -8,7 +8,10 @@ public static class MidiParser
     public static MidiSongData ParseFile(string filePath)
     {
         if (!File.Exists(filePath))
-            throw new FileNotFoundException("找不到 MIDI 文件", filePath);
+            throw new FileNotFoundException("找不到乐谱文件", filePath);
+
+        if (CommunitySheetParser.IsCommunitySheetExtension(filePath))
+            return CommunitySheetParser.ParseFile(filePath);
 
         var bytes = File.ReadAllBytes(filePath);
         return ParseBytes(bytes, filePath);
