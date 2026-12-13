@@ -235,8 +235,6 @@ public sealed class KeyMapPreset
     }
 
     private static readonly int[] NaturalOffsets = [0, 2, 4, 5, 7, 9, 11];
-    private static readonly (int Semi, int BaseIdx)[] SharpPairs = [(1, 0), (3, 1), (6, 3), (8, 4), (10, 5)];
-    private static readonly (int Semi, int BaseIdx)[] FlatPairs = [(1, 1), (3, 2), (6, 4), (8, 5), (10, 6)];
     private static readonly string[][] Rows21 =
     [
         ["Z", "X", "C", "V", "B", "N", "M"], // C3..B3 (48..59)
@@ -270,36 +268,6 @@ public sealed class KeyMapPreset
             }
         }
         return new KeyMapPreset { Id = id, Name = name, Description = desc, TargetProcessNames = procs, IsBuiltIn = true, Bindings = bindings };
-    }
-
-    private static KeyMapPreset Build36KeyShiftPreset(string id, string name, string desc, string[] procs)
-    {
-        var preset = Build21KeyPreset(id, name, desc, procs);
-        for (int oct = 0; oct < 3; oct++)
-        {
-            int baseMidi = 48 + oct * 12;
-            foreach (var (semi, baseIdx) in SharpPairs)
-            {
-                preset.Bindings.Add(MakeBinding(baseMidi + semi, $"Shift+{Rows21[oct][baseIdx]}"));
-            }
-        }
-        preset.Bindings.Sort((a, b) => a.MidiNote.CompareTo(b.MidiNote));
-        return preset;
-    }
-
-    private static KeyMapPreset Build36KeyCtrlFlatPreset(string id, string name, string desc, string[] procs)
-    {
-        var preset = Build21KeyPreset(id, name, desc, procs);
-        for (int oct = 0; oct < 3; oct++)
-        {
-            int baseMidi = 48 + oct * 12;
-            foreach (var (semi, baseIdx) in FlatPairs)
-            {
-                preset.Bindings.Add(MakeBinding(baseMidi + semi, $"Ctrl+{Rows21[oct][baseIdx]}"));
-            }
-        }
-        preset.Bindings.Sort((a, b) => a.MidiNote.CompareTo(b.MidiNote));
-        return preset;
     }
 
     private static KeyMapPreset BuildNarakaGuzhengMaster36Preset(string id, string name, string desc, string[] procs)

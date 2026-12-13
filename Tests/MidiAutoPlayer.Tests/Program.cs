@@ -668,6 +668,9 @@ try
     }
     Assert(encryptedRejected, "CommunitySheetParser rejects encrypted sheets with InvalidDataException");
 
+    // 11. Property-Based Tests & 10,000-song scale benchmark
+    MidiAutoPlayer.Tests.PropertyTests.RunAll(Assert);
+
     serverCts.Cancel();
     listener.Stop();
     await serverTask;

@@ -207,6 +207,7 @@ public sealed partial class OnlineLibraryService : IDisposable
             "github" => await SearchGitHubCuratedAsync(query, forceRefresh, ct),
             "vgmusic" => await SearchVgMusicAsync(query, forceRefresh, ct),
             "bitmidi" => await SearchBitMidiAsync(query, ct),
+            "archive" => await SearchInternetArchiveMidiAsync(query, ct),
             "midis101" => await SearchMidis101Async(query, ct),
             "midiworld" => await SearchMidiWorldAsync(query, ct),
             _ => await SearchCustomSourceAsync(sourceId, query, ct)
@@ -257,6 +258,7 @@ public sealed partial class OnlineLibraryService : IDisposable
             SafeSearchAsync(() => SearchLyreHubAsync(query, ct)),
             SafeSearchAsync(() => SearchGitHubCuratedOnlyAsync(query, forceRefresh, ct)),
             SafeSearchAsync(() => SearchBitMidiAsync(query, ct)),
+            SafeSearchAsync(() => SearchInternetArchiveMidiAsync(query, ct)),
             SafeSearchAsync(() => SearchMidis101Async(query, ct)),
             SafeSearchAsync(() => SearchMidiWorldAsync(query, ct)),
             SafeSearchAsync(() => SearchVgMusicAsync(query, forceRefresh: false, ct))
@@ -396,6 +398,29 @@ public sealed partial class OnlineLibraryService : IDisposable
                 throw new InvalidOperationException("无法从 BitMidi 页面解析下载地址。");
             dlUrl = "https://bitmidi.com" + m.Value;
             item.DownloadUrl = dlUrl;
+        }
+        else if (string.IsNullOrWhiteSpace(dlUrl) && item.SourceId == "archive" && !string.IsNullOrWhiteSpace(item.PageUrl))
+        {
+            string identifier = item.PageUrl.TrimEnd('/').Split('/').LastOrDefault() ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(identifier))
+                throw new InvalidOperationException("无法解析 Internet Archive 条目 ID。");
+            string metaJson = await GetStringWithRetryAsync($"https://archive.org/metadata/{Uri.EscapeDataString(identifier)}/files", ct);
+            using var metaDoc = JsonDocument.Parse(metaJson);
+            if (metaDoc.RootElement.TryGetProperty("result", out var filesEl) && filesEl.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var f in filesEl.EnumerateArray())
+                {
+                    string fname = GetJsonStr(f, "name");
+                    if (fname.EndsWith(".mid", StringComparison.OrdinalIgnoreCase) || fname.EndsWith(".midi", StringComparison.OrdinalIgnoreCase))
+                    {
+                        dlUrl = $"https://archive.org/download/{Uri.EscapeDataString(identifier)}/{Uri.EscapeDataString(fname)}";
+                        item.DownloadUrl = dlUrl;
+                        break;
+                    }
+                }
+            }
+            if (string.IsNullOrWhiteSpace(dlUrl))
+                throw new InvalidOperationException("该 Internet Archive 条目中未找到 .mid 音频文件。");
         }
 
         if (string.IsNullOrWhiteSpace(dlUrl))
@@ -629,93 +654,31 @@ public sealed partial class OnlineLibraryService : IDisposable
         return sb.ToString().Trim(' ', '.');
     }
 
-    private void LoadGitHubCache()
+    private static T? LoadJsonCache<T>(string path) where T : class
     {
-        try
-        {
-            if (File.Exists(_cacheFile))
-            {
-                var json = File.ReadAllText(_cacheFile);
-                _githubCache = JsonSerializer.Deserialize<Dictionary<string, CachedGitHubRepo>>(json)
-                    ?? new(StringComparer.OrdinalIgnoreCase);
-            }
-        }
-        catch
-        {
-            _githubCache = new(StringComparer.OrdinalIgnoreCase);
-        }
+        try { return File.Exists(path) ? JsonSerializer.Deserialize<T>(File.ReadAllText(path)) : null; }
+        catch { return null; }
     }
 
-    private void SaveGitHubCache()
+    private static void SaveJsonCache<T>(string path, T? value) where T : class
     {
-        try
-        {
-            File.WriteAllText(_cacheFile, JsonSerializer.Serialize(_githubCache));
-        }
+        if (value == null) return;
+        try { File.WriteAllText(path, JsonSerializer.Serialize(value)); }
         catch { }
     }
 
-    private void LoadVgCache()
-    {
-        try
-        {
-            if (File.Exists(_vgCacheFile))
-            {
-                _vgCache = JsonSerializer.Deserialize<CachedVgMusic>(File.ReadAllText(_vgCacheFile));
-            }
-        }
-        catch { _vgCache = null; }
-    }
+    private void LoadGitHubCache() =>
+        _githubCache = new Dictionary<string, CachedGitHubRepo>(
+            LoadJsonCache<Dictionary<string, CachedGitHubRepo>>(_cacheFile) ?? new(),
+            StringComparer.OrdinalIgnoreCase);
 
-    private void SaveVgCache()
-    {
-        try
-        {
-            if (_vgCache != null)
-                File.WriteAllText(_vgCacheFile, JsonSerializer.Serialize(_vgCache));
-        }
-        catch { }
-    }
-
-    private void LoadPop909Cache()
-    {
-        try
-        {
-            if (File.Exists(_pop909CacheFile))
-                _pop909Cache = JsonSerializer.Deserialize<CachedPop909>(File.ReadAllText(_pop909CacheFile));
-        }
-        catch { _pop909Cache = null; }
-    }
-
-    private void SavePop909Cache()
-    {
-        try
-        {
-            if (_pop909Cache != null)
-                File.WriteAllText(_pop909CacheFile, JsonSerializer.Serialize(_pop909Cache));
-        }
-        catch { }
-    }
-
-    private void LoadChimomoCache()
-    {
-        try
-        {
-            if (File.Exists(_chimomoCacheFile))
-                _chimomoCache = JsonSerializer.Deserialize<CachedChimomo>(File.ReadAllText(_chimomoCacheFile));
-        }
-        catch { _chimomoCache = null; }
-    }
-
-    private void SaveChimomoCache()
-    {
-        try
-        {
-            if (_chimomoCache != null)
-                File.WriteAllText(_chimomoCacheFile, JsonSerializer.Serialize(_chimomoCache));
-        }
-        catch { }
-    }
+    private void SaveGitHubCache() => SaveJsonCache(_cacheFile, _githubCache);
+    private void LoadVgCache() => _vgCache = LoadJsonCache<CachedVgMusic>(_vgCacheFile);
+    private void SaveVgCache() => SaveJsonCache(_vgCacheFile, _vgCache);
+    private void LoadPop909Cache() => _pop909Cache = LoadJsonCache<CachedPop909>(_pop909CacheFile);
+    private void SavePop909Cache() => SaveJsonCache(_pop909CacheFile, _pop909Cache);
+    private void LoadChimomoCache() => _chimomoCache = LoadJsonCache<CachedChimomo>(_chimomoCacheFile);
+    private void SaveChimomoCache() => SaveJsonCache(_chimomoCacheFile, _chimomoCache);
 
     public void Dispose()
     {

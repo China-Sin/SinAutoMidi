@@ -66,15 +66,16 @@ public static partial class CommunitySheetParser
             var fi = new FileInfo(filePath);
             if (fi.Length < 20 || fi.Length > 25 * 1024 * 1024) return false;
 
-            // Read first 4 KB to quickly check for known sheet schema markers
+            // Read up to 32 KB to reliably detect sheet schema markers even with large metadata headers
             using var fs = File.OpenRead(filePath);
-            int toRead = (int)Math.Min(4096, fi.Length);
+            int toRead = (int)Math.Min(32768, fi.Length);
             byte[] buf = new byte[toRead];
             int read = fs.Read(buf, 0, toRead);
             string head = System.Text.Encoding.UTF8.GetString(buf, 0, read);
             return head.Contains("\"songNotes\"", StringComparison.OrdinalIgnoreCase)
                 || (head.Contains("\"columns\"", StringComparison.OrdinalIgnoreCase) && head.Contains("\"bpm\"", StringComparison.OrdinalIgnoreCase))
                 || (head.Contains("\"notes\"", StringComparison.OrdinalIgnoreCase) && head.Contains("\"pitch\"", StringComparison.OrdinalIgnoreCase))
+                || (head.Contains("\"pitchLevel\"", StringComparison.OrdinalIgnoreCase) && head.Contains("\"bpm\"", StringComparison.OrdinalIgnoreCase))
                 || (head.Contains("\"tracks\"", StringComparison.OrdinalIgnoreCase) && head.Contains("\"midi\"", StringComparison.OrdinalIgnoreCase));
         }
         catch

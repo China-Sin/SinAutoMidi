@@ -892,4 +892,39 @@ public sealed partial class OnlineLibraryService
         }
         return list;
     }
+
+    private async Task<List<OnlineTrackItem>> SearchInternetArchiveMidiAsync(string query, CancellationToken ct)
+    {
+        string intl = GetInternationalQuery(query);
+        string q = string.IsNullOrWhiteSpace(intl)
+            ? "format:(\"Standard MIDI\") AND mediatype:(audio)"
+            : $"({intl}) AND format:(\"Standard MIDI\")";
+        string url = $"https://archive.org/advancedsearch.php?q={Uri.EscapeDataString(q)}&fl[]=identifier&fl[]=title&fl[]=creator&rows=40&page=1&output=json";
+
+        string json = await GetStringWithRetryAsync(url, ct);
+        using var doc = JsonDocument.Parse(json);
+        var list = new List<OnlineTrackItem>();
+        if (!doc.RootElement.TryGetProperty("response", out var resp) ||
+            !resp.TryGetProperty("docs", out var docs) ||
+            docs.ValueKind != JsonValueKind.Array)
+            return list;
+
+        foreach (var el in docs.EnumerateArray())
+        {
+            string id = GetJsonStr(el, "identifier");
+            if (string.IsNullOrWhiteSpace(id)) continue;
+            string title = GetJsonStr(el, "title");
+            if (string.IsNullOrWhiteSpace(title)) title = id;
+            string creator = GetJsonStr(el, "creator");
+            list.Add(new OnlineTrackItem
+            {
+                Title = title,
+                Subtitle = string.IsNullOrWhiteSpace(creator) ? "Internet Archive · 开放 MIDI 典藏" : $"Internet Archive · {creator}",
+                SourceId = "archive",
+                SourceName = "Internet Archive",
+                PageUrl = $"https://archive.org/details/{Uri.EscapeDataString(id)}"
+            });
+        }
+        return list;
+    }
 }

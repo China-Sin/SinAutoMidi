@@ -1,3 +1,6 @@
+using System.Collections.ObjectModel;
+using System.Collections.Specialized;
+using System.ComponentModel;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -5,6 +8,22 @@ using System.Windows;
 using MidiAutoPlayer.Core;
 
 namespace MidiAutoPlayer.Services;
+
+/// <summary>
+/// 支持 O(1) 批量替换通知的 ObservableCollection，避免万级曲库搜索/刷新时触发上万次 UI 重绘。
+/// </summary>
+public sealed class BulkObservableCollection<T> : ObservableCollection<T>
+{
+    public void ReplaceAll(IEnumerable<T> items)
+    {
+        CheckReentrancy();
+        Items.Clear();
+        foreach (var item in items) Items.Add(item);
+        OnPropertyChanged(new PropertyChangedEventArgs(nameof(Count)));
+        OnPropertyChanged(new PropertyChangedEventArgs("Item[]"));
+        OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+    }
+}
 
 public sealed class LibrarySongItem
 {
@@ -128,87 +147,41 @@ public sealed class AppConfig
         catch { return path.Trim(); }
     }
 
-    public bool IsFavorite(string? path)
+    private static bool ContainsPath(List<string> list, string? path)
     {
-        if (string.IsNullOrWhiteSpace(path)) return false;
-        string norm = NormalizePath(path);
-        return FavoritePaths.Any(p => NormalizePath(p).Equals(norm, StringComparison.OrdinalIgnoreCase));
+        string norm = NormalizePath(path ?? string.Empty);
+        return !string.IsNullOrEmpty(norm) && list.Any(p => NormalizePath(p).Equals(norm, StringComparison.OrdinalIgnoreCase));
     }
 
-    public bool AddFavorite(string path)
+    private static bool AddPath(List<string> list, string path)
     {
         string norm = NormalizePath(path);
-        if (string.IsNullOrEmpty(norm)) return false;
-        if (IsFavorite(norm)) return false;
-        FavoritePaths.Add(norm);
+        if (string.IsNullOrEmpty(norm) || ContainsPath(list, norm)) return false;
+        list.Add(norm);
         return true;
     }
 
-    public bool RemoveFavorite(string path)
+    private static int RemovePath(List<string> list, string path)
     {
         string norm = NormalizePath(path);
-        if (string.IsNullOrEmpty(norm)) return false;
-        return FavoritePaths.RemoveAll(p => NormalizePath(p).Equals(norm, StringComparison.OrdinalIgnoreCase)) > 0;
+        return string.IsNullOrEmpty(norm) ? 0 : list.RemoveAll(p => NormalizePath(p).Equals(norm, StringComparison.OrdinalIgnoreCase));
     }
 
-    public bool ToggleFavorite(string path)
-    {
-        if (IsFavorite(path))
-        {
-            RemoveFavorite(path);
-            return false;
-        }
-        AddFavorite(path);
-        return true;
-    }
+    public bool IsFavorite(string? path) => ContainsPath(FavoritePaths, path);
+    public bool AddFavorite(string path) => AddPath(FavoritePaths, path);
+    public bool RemoveFavorite(string path) => RemovePath(FavoritePaths, path) > 0;
+    public bool ToggleFavorite(string path) => IsFavorite(path) ? !RemoveFavorite(path) : AddFavorite(path);
+    public void ExcludeFile(string path) => AddPath(ExcludedFiles, path);
+    public void UnexcludeFile(string path) => RemovePath(ExcludedFiles, path);
 
-    public void ExcludeFile(string path)
-    {
-        string norm = NormalizePath(path);
-        if (string.IsNullOrEmpty(norm)) return;
-        if (!ExcludedFiles.Any(p => NormalizePath(p).Equals(norm, StringComparison.OrdinalIgnoreCase)))
-            ExcludedFiles.Add(norm);
-    }
+    public bool AddSongToPlaylist(string playlistId, string path) =>
+        Playlists.FirstOrDefault(p => p.Id == playlistId) is { } pl && AddPath(pl.SongPaths, path);
 
-    public void UnexcludeFile(string path)
-    {
-        string norm = NormalizePath(path);
-        if (string.IsNullOrEmpty(norm)) return;
-        ExcludedFiles.RemoveAll(p => NormalizePath(p).Equals(norm, StringComparison.OrdinalIgnoreCase));
-    }
+    public bool RemoveSongFromPlaylist(string playlistId, string path) =>
+        Playlists.FirstOrDefault(p => p.Id == playlistId) is { } pl && RemovePath(pl.SongPaths, path) > 0;
 
-    public bool AddSongToPlaylist(string playlistId, string path)
-    {
-        var pl = Playlists.FirstOrDefault(p => p.Id == playlistId);
-        if (pl == null) return false;
-        string norm = NormalizePath(path);
-        if (string.IsNullOrEmpty(norm)) return false;
-        if (pl.SongPaths.Any(p => NormalizePath(p).Equals(norm, StringComparison.OrdinalIgnoreCase)))
-            return false;
-        pl.SongPaths.Add(norm);
-        return true;
-    }
-
-    public bool RemoveSongFromPlaylist(string playlistId, string path)
-    {
-        var pl = Playlists.FirstOrDefault(p => p.Id == playlistId);
-        if (pl == null) return false;
-        string norm = NormalizePath(path);
-        if (string.IsNullOrEmpty(norm)) return false;
-        return pl.SongPaths.RemoveAll(p => NormalizePath(p).Equals(norm, StringComparison.OrdinalIgnoreCase)) > 0;
-    }
-
-    public int RemoveSongFromAllPlaylists(string path)
-    {
-        string norm = NormalizePath(path);
-        if (string.IsNullOrEmpty(norm)) return 0;
-        int removed = 0;
-        foreach (var pl in Playlists)
-        {
-            removed += pl.SongPaths.RemoveAll(p => NormalizePath(p).Equals(norm, StringComparison.OrdinalIgnoreCase));
-        }
-        return removed;
-    }
+    public int RemoveSongFromAllPlaylists(string path) =>
+        Playlists.Sum(pl => RemovePath(pl.SongPaths, path));
 
     public string GetCustomSongName(string? filePath)
     {
@@ -328,7 +301,8 @@ public sealed class AppConfig
             SongPresetProfiles ??= new Dictionary<string, SongPlaybackProfile>(StringComparer.OrdinalIgnoreCase);
             string scopedKey = MakeSongPresetKey(norm, presetId);
             SongPresetProfiles.Remove(scopedKey);
-            if (!isDefault)
+            bool hasLegacy = SongProfiles != null && SongProfiles.ContainsKey(norm);
+            if (!isDefault || hasLegacy)
             {
                 SongPresetProfiles[scopedKey] = new SongPlaybackProfile
                 {

@@ -228,11 +228,19 @@ public partial class MainWindow
         var (files, parsedMeta) = await Task.Run(() =>
         {
             var scanned = ConfigStore.ScanMidiFiles(folders, imported, excluded);
-            var metas = new List<(string Path, CachedMidiMeta Meta)>(scanned.Count);
-            foreach (var path in scanned)
+            var slots = new CachedMidiMeta?[scanned.Count];
+            if (scanned.Count >= 64)
             {
-                var meta = _metaCache.GetOrParse(path);
-                if (meta != null) metas.Add((path, meta));
+                Parallel.For(0, scanned.Count, i => slots[i] = _metaCache.GetOrParse(scanned[i]));
+            }
+            else
+            {
+                for (int i = 0; i < scanned.Count; i++) slots[i] = _metaCache.GetOrParse(scanned[i]);
+            }
+            var metas = new List<(string Path, CachedMidiMeta Meta)>(scanned.Count);
+            for (int i = 0; i < scanned.Count; i++)
+            {
+                if (slots[i] != null) metas.Add((scanned[i], slots[i]!));
             }
             _metaCache.PruneAndSave(scanned);
             return (scanned, metas);
@@ -395,7 +403,7 @@ public partial class MainWindow
         string q = TxtSearch.Text.Trim();
         TxtSearchPlaceholder.Visibility = string.IsNullOrEmpty(q) ? Visibility.Visible : Visibility.Collapsed;
 
-        _filteredLibrary.Clear();
+        var matched = new List<LibrarySongItem>(_currentViewSourceSongs.Count);
         foreach (var item in _currentViewSourceSongs)
         {
             item.BatchCheckVisibility = _isBatchMode ? Visibility.Visible : Visibility.Collapsed;
@@ -403,9 +411,10 @@ public partial class MainWindow
                 || item.Title.Contains(q, StringComparison.OrdinalIgnoreCase)
                 || item.OriginalTitle.Contains(q, StringComparison.OrdinalIgnoreCase))
             {
-                _filteredLibrary.Add(item);
+                matched.Add(item);
             }
         }
+        _filteredLibrary.ReplaceAll(matched);
 
         TxtViewCount.Text = string.IsNullOrEmpty(q)
             ? $"{_currentViewSourceSongs.Count} 首"
@@ -642,7 +651,19 @@ public partial class MainWindow
         SetStatus($"已刷新本地曲库，共 {_allLibrarySongs.Count} 首");
     }
 
-    private void TxtSearch_TextChanged(object sender, TextChangedEventArgs e) => ApplyLibraryFilter();
+    private void TxtSearch_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        TxtSearchPlaceholder.Visibility = string.IsNullOrEmpty(TxtSearch.Text) ? Visibility.Visible : Visibility.Collapsed;
+        if (_currentViewSourceSongs.Count > 200)
+        {
+            _searchDebounceTimer.Stop();
+            _searchDebounceTimer.Start();
+        }
+        else
+        {
+            ApplyLibraryFilter();
+        }
+    }
 
     private void LstLibrary_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {

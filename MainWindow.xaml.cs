@@ -58,7 +58,8 @@ public partial class MainWindow : Window
     private readonly List<LibrarySongItem> _allFavoriteSongs = new();
     private readonly List<LibrarySongItem> _currentViewSourceSongs = new();
     private readonly List<OnlineTrackItem> _allOnlineMatches = new();
-    private readonly ObservableCollection<LibrarySongItem> _filteredLibrary = new();
+    private readonly BulkObservableCollection<LibrarySongItem> _filteredLibrary = new();
+    private readonly System.Windows.Threading.DispatcherTimer _searchDebounceTimer = new() { Interval = TimeSpan.FromMilliseconds(150) };
     private readonly ObservableCollection<MidiTrackInfo> _currentTracks = new();
     private readonly ObservableCollection<OnlineTrackItem> _onlineResults = new();
     private readonly ObservableCollection<string> _watchedFolders = new();
@@ -104,6 +105,7 @@ public partial class MainWindow : Window
         _currentPreset = KeyMapPreset.CreateBuiltInPresets()[0];
 
         LstLibrary.ItemsSource = _filteredLibrary;
+        _searchDebounceTimer.Tick += (_, _) => { _searchDebounceTimer.Stop(); ApplyLibraryFilter(); };
         LstTracks.ItemsSource = _currentTracks;
         LstOnline.ItemsSource = _onlineResults;
         LstWatchedFolders.ItemsSource = _watchedFolders;

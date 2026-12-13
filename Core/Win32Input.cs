@@ -177,31 +177,6 @@ public static class Win32Input
         }
     }
 
-    public static void SendModifiedTap(KeyBinding binding, int holdMs)
-    {
-        lock (LockObj)
-        {
-            if (binding.Ctrl) { SendSingleKey(VK_LCONTROL, false); PressedVks.Add(VK_LCONTROL); }
-            if (binding.Alt) { SendSingleKey(VK_LMENU, false); PressedVks.Add(VK_LMENU); }
-            if (binding.Shift) { SendSingleKey(VK_LSHIFT, false); PressedVks.Add(VK_LSHIFT); }
-            if (binding.Ctrl || binding.Alt || binding.Shift) Thread.Sleep(4);
-
-            SendSingleKey(binding.VkCode, false);
-            PressedVks.Add(binding.VkCode);
-        }
-
-        if (holdMs > 0) Thread.Sleep(Math.Clamp(holdMs, 10, 120));
-
-        lock (LockObj)
-        {
-            SendSingleKey(binding.VkCode, true);
-            PressedVks.Remove(binding.VkCode);
-            if (binding.Shift) { SendSingleKey(VK_LSHIFT, true); PressedVks.Remove(VK_LSHIFT); }
-            if (binding.Alt) { SendSingleKey(VK_LMENU, true); PressedVks.Remove(VK_LMENU); }
-            if (binding.Ctrl) { SendSingleKey(VK_LCONTROL, true); PressedVks.Remove(VK_LCONTROL); }
-        }
-    }
-
     public static void ReleaseAllKeys()
     {
         lock (LockObj)

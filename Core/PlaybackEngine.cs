@@ -198,21 +198,18 @@ public sealed class PlaybackEngine : IDisposable
             return c != 0 ? c : a.Note.Pitch.CompareTo(b.Note.Pitch);
         });
 
-        var list = new List<ScheduledAction>(mapped.Count * 2);
-        var lastUpByVk = new Dictionary<ushort, double>();
+        // 2. Compute adjusted start/end timestamps (chord spread + humanize), then re-sort by final start
+        //    so subsequent SameKeyGap (I1) and Modifier Non-Bleed (I2) passes operate on strictly monotonic starts.
         var rng = humanize > 0 ? new Random(1337) : null;
-
+        var timed = new List<(double StartMs, double EndMs, KeyBinding Binding)>(mapped.Count);
         int chordIndex = 0;
         double chordAnchorMs = double.NegativeInfinity;
-        int lastModUpIndex = -1;
-        double lastModStartMs = -1;
 
         for (int m = 0; m < mapped.Count; m++)
         {
             var (note, binding) = mapped[m];
             double start = note.StartMs;
 
-            // Optional chord micro-spread (prevents game single-frame key dropping & adds natural strum)
             if (chordSpread > 0)
             {
                 if (start - chordAnchorMs <= 2.0)
@@ -227,7 +224,6 @@ public sealed class PlaybackEngine : IDisposable
                 }
             }
 
-            // Optional subtle humanization jitter
             if (rng != null && humanize > 0)
             {
                 double jitter = (rng.NextDouble() * 2.0 - 1.0) * humanize;
@@ -242,28 +238,72 @@ public sealed class PlaybackEngine : IDisposable
                     : start + Math.Clamp(note.DurationMs, 25, maxHold);
 
             if (loopEnd.HasValue && end > loopEnd.Value)
-            {
                 end = Math.Max(start + 12, loopEnd.Value - 2);
-            }
+            if (end <= start) end = start + 1;
 
-            // If a normal key starts while a previous modified key is still holding Shift/Ctrl/Alt,
-            // trim the previous modified key release slightly earlier so modifiers don't bleed onto the normal key.
-            if (!hasMod && lastModUpIndex >= 0 && lastModUpIndex < list.Count && list[lastModUpIndex].TimeMs >= start)
-            {
-                double trimmed = Math.Max(lastModStartMs + 10, start - 3);
-                list[lastModUpIndex] = list[lastModUpIndex] with { TimeMs = trimmed };
-            }
+            timed.Add((start, end, binding));
+        }
 
-            // Prevent overlapping identical key (insert configurable release gap before re-trigger)
-            if (lastUpByVk.TryGetValue(binding.VkCode, out double prevUp) && prevUp > start - sameKeyGap)
+        // Re-sort by final adjusted StartMs (normal keys before modified keys at equal timestamps)
+        timed.Sort((a, b) =>
+        {
+            int c = a.StartMs.CompareTo(b.StartMs);
+            if (c != 0) return c;
+            bool aMod = a.Binding.Shift || a.Binding.Ctrl || a.Binding.Alt;
+            bool bMod = b.Binding.Shift || b.Binding.Ctrl || b.Binding.Alt;
+            return aMod.CompareTo(bMod);
+        });
+
+        var list = new List<ScheduledAction>(timed.Count * 2);
+        var lastKeyByVk = new Dictionary<ushort, (double StartMs, int UpIndex)>();
+        var activeModUps = new List<(double StartMs, int UpIndex)>();
+
+        for (int m = 0; m < timed.Count; m++)
+        {
+            var (start, end, binding) = timed[m];
+            bool hasMod = binding.Shift || binding.Ctrl || binding.Alt;
+
+            // Invariant I1 (Strict Key Alternation & Same-Key Gap):
+            // Never emit overlapping Down/Down on the same VK, and guarantee prevStart < prevUp <= start - sameKeyGap < start.
+            if (lastKeyByVk.TryGetValue(binding.VkCode, out var prevKey))
             {
-                for (int i = list.Count - 1; i >= 0; i--)
+                if (start - prevKey.StartMs <= sameKeyGap)
                 {
-                    if (!list[i].IsDown && list[i].Binding.VkCode == binding.VkCode)
+                    // Physically impossible to release and re-press the same key within sameKeyGap;
+                    // merge normal keys by extending duration (never extend modified keys retroactively past normal keys).
+                    if (!hasMod && list[prevKey.UpIndex].Kind == ActionKind.NormalKeyUp && end > list[prevKey.UpIndex].TimeMs)
                     {
-                        double newUp = Math.Max(list[i].TimeMs - (sameKeyGap + 3), start - sameKeyGap);
-                        list[i] = list[i] with { TimeMs = Math.Max(0, newUp) };
-                        break;
+                        list[prevKey.UpIndex] = list[prevKey.UpIndex] with { TimeMs = end };
+                    }
+                    continue;
+                }
+
+                double prevUp = list[prevKey.UpIndex].TimeMs;
+                if (prevUp > start - sameKeyGap)
+                {
+                    double newUp = Math.Clamp(start - sameKeyGap, prevKey.StartMs + 1.0, prevUp);
+                    list[prevKey.UpIndex] = list[prevKey.UpIndex] with { TimeMs = newUp };
+                }
+            }
+
+            // Invariant I2 (Modifier Non-Bleed):
+            // Before pressing any normal key at `start`, ensure all earlier active modified keys release strictly before `start`.
+            if (!hasMod && activeModUps.Count > 0)
+            {
+                for (int i = activeModUps.Count - 1; i >= 0; i--)
+                {
+                    var (modStart, modUpIdx) = activeModUps[i];
+                    double modEnd = list[modUpIdx].TimeMs;
+                    if (modEnd < start)
+                    {
+                        activeModUps.RemoveAt(i);
+                        continue;
+                    }
+                    if (modStart < start && modEnd >= start)
+                    {
+                        double trimmed = Math.Min(start, Math.Max(modStart + 0.1, start - 1.0));
+                        list[modUpIdx] = list[modUpIdx] with { TimeMs = trimmed };
+                        activeModUps.RemoveAt(i);
                     }
                 }
             }
@@ -272,15 +312,16 @@ public sealed class PlaybackEngine : IDisposable
             {
                 list.Add(new ScheduledAction(start, true, binding, ActionKind.ModifiedKeyDown));
                 list.Add(new ScheduledAction(end, false, binding, ActionKind.ModifiedKeyUp));
-                lastModUpIndex = list.Count - 1;
-                lastModStartMs = start;
+                int upIdx = list.Count - 1;
+                activeModUps.Add((start, upIdx));
+                lastKeyByVk[binding.VkCode] = (start, upIdx);
             }
             else
             {
                 list.Add(new ScheduledAction(start, true, binding, ActionKind.NormalKeyDown));
                 list.Add(new ScheduledAction(end, false, binding, ActionKind.NormalKeyUp));
+                lastKeyByVk[binding.VkCode] = (start, list.Count - 1);
             }
-            lastUpByVk[binding.VkCode] = end;
         }
 
         // Sort: at equal timestamps -> ModifiedKeyUp, NormalKeyUp, NormalKeyDown, ModifiedKeyDown

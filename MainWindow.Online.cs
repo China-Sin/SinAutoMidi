@@ -30,6 +30,7 @@ public partial class MainWindow
             new() { Id = "github_global", DisplayName = "GitHub 全站实时搜库（动态搜新仓库）" },
             new() { Id = "vgmusic", DisplayName = "VGMusic（免费游戏音乐 · 万首）" },
             new() { Id = "bitmidi", DisplayName = "BitMidi（国际流行/动漫 · 11万+）" },
+            new() { Id = "archive", DisplayName = "Internet Archive（开放 MIDI 典藏 · 10万+）" },
             new() { Id = "midis101", DisplayName = "Midis101（免费流行/经典）" },
             new() { Id = "midiworld", DisplayName = "MidiWorld（免费古典/流行）" }
         };

@@ -209,6 +209,9 @@
                         <!-- Song ListBox -->
                         <Grid Grid.Row="3">
                             <ListBox x:Name="LstLibrary" SelectionMode="Extended"
+                                     VirtualizingStackPanel.IsVirtualizing="True"
+                                     VirtualizingStackPanel.VirtualizationMode="Recycling"
+                                     ScrollViewer.CanContentScroll="True"
                                      MouseDoubleClick="LstLibrary_MouseDoubleClick"
                                      SelectionChanged="LstLibrary_SelectionChanged"
                                      ContextMenuOpening="LstLibrary_ContextMenuOpening">
