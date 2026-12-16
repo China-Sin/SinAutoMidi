@@ -286,8 +286,9 @@ public partial class MainWindow
 
     private async void LstOnline_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
-        if (LstOnline.SelectedItem is OnlineTrackItem item && await DownloadAndLoadOnlineTrackAsync(item, null))
-            _engine.StartFromBeginning(_currentPreset, BuildPlaybackOptions(), skipCountdown: false);
+        if (FindVisualParent<ListBoxItem>(e.OriginalSource as DependencyObject) == null) return;
+        if (LstOnline.SelectedItem is OnlineTrackItem item)
+            await DownloadAndLoadOnlineTrackAsync(item, null);
     }
 
     private async Task<bool> DownloadAndLoadOnlineTrackAsync(OnlineTrackItem item, Button? triggerBtn)

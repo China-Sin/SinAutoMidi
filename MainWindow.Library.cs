@@ -677,8 +677,25 @@ public partial class MainWindow
         }
     }
 
+    private static T? FindVisualParent<T>(DependencyObject? child) where T : DependencyObject
+    {
+        while (child != null)
+        {
+            if (child is T matched) return matched;
+            child = VisualTreeHelper.GetParent(child);
+        }
+        return null;
+    }
+
     private void LstLibrary_ContextMenuOpening(object sender, ContextMenuEventArgs e)
     {
+        // Only open item context menu when right-clicking an actual song row, never on blank space
+        if (FindVisualParent<ListBoxItem>(e.OriginalSource as DependencyObject) == null)
+        {
+            e.Handled = true;
+            return;
+        }
+
         // Populate "添加到列表" submenu dynamically
         MenuAddToPlaylist.Items.Clear();
         foreach (var pl in _config.Playlists)
