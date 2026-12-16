@@ -70,6 +70,8 @@ public partial class MainWindow : Window
     private MidiSongData? _currentSong;
     private KeyMapPreset _currentPreset;
     private MidiPreviewMode _previewMode = MidiPreviewMode.Mapped;
+    private bool _isLocalPreviewMode;
+    private int _rightTabIndex;
     private double? _loopStartMs;
     private double? _loopEndMs;
     private int _libraryRefreshVersion;
@@ -249,7 +251,9 @@ public partial class MainWindow : Window
                     CountdownBanner.Visibility = Visibility.Collapsed;
                     break;
                 default:
-                    BtnPlayPause.Content = "▶ 开始演奏";
+                    BtnPlayPause.Content = _isLocalPreviewMode
+                        ? (_previewEngine.IsPlaying ? "⏹ 停止试听" : "🔊 开始试听")
+                        : "▶ 开始演奏";
                     CountdownBanner.Visibility = Visibility.Collapsed;
                     break;
             }

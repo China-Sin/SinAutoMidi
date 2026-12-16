@@ -187,9 +187,16 @@ public static class PropertyTests
                 var opts = new PlaybackOptions { OutOfRange = (OutOfRangePolicy)rng.Next(3) };
                 var song = GenerateRandomSong(rng, noteCount: rng.Next(8, 45), minPitch: 36, maxPitch: 96);
 
+                var orig = PitchMapper.EvaluateHitRate(song, preset, opts, 0, 0);
                 var best = PitchMapper.FindBestTranspose(song, preset, opts);
                 var eval = PitchMapper.EvaluateHitRate(song, preset, opts, best.TransposeSemitones, best.OctaveShift);
 
+                if (eval.ExactHitPercent < orig.ExactHitPercent - 0.01)
+                {
+                    allHeld = false;
+                    failureDetail = $"trial={trial}: FindBestTranspose lowered hit rate from {orig.ExactHitPercent}% to {eval.ExactHitPercent}%";
+                    break;
+                }
                 if (Math.Abs(eval.ExactHitPercent - best.ExactHitPercent) > 0.01)
                 {
                     allHeld = false;

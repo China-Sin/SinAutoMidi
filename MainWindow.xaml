@@ -489,14 +489,14 @@
                 </Grid>
             </Border>
 
-            <!-- COLUMN 2: Right Playback Card + Current Song Tracks -->
+            <!-- COLUMN 2: Right Panel (Option B: Compact Transport + Unified Tuning/Tracks Tabs) -->
             <Grid Grid.Column="4">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="*" MinHeight="120"/>
+                    <RowDefinition Height="*" MinHeight="180"/>
                 </Grid.RowDefinitions>
 
-                <!-- TOP RIGHT: Playback Control Card -->
+                <!-- TOP RIGHT: Compact Playback & Mode Card -->
                 <Border Grid.Row="0" Style="{StaticResource CardBorder}" Margin="0,0,0,12">
                     <Grid>
                         <Grid.RowDefinitions>
@@ -505,75 +505,78 @@
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
 
-                        <!-- Title + Meta + Active Keys + Favorite -->
-                        <Grid Grid.Row="0" Margin="0,0,0,8">
+                        <!-- Row 0: Title + Meta + Compact Hit-Rate Pill + Active Keys + Favorite -->
+                        <Grid Grid.Row="0" Margin="0,0,0,10">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
                             <StackPanel>
-                                <TextBlock x:Name="TxtCurrentTitle" Text="未选择曲谱" FontSize="17" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
-                                <TextBlock x:Name="TxtCurrentMeta" Text="请在左侧曲库中选择一首 .mid 曲谱"
-                                           FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0"/>
+                                <TextBlock x:Name="TxtCurrentTitle" Text="未选择曲谱" FontSize="16.5" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock x:Name="TxtCurrentMeta" Text="请在左侧曲库中选择一首曲谱"
+                                           FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0"/>
                             </StackPanel>
-                            <Border x:Name="MainKeysBadge" Grid.Column="1" Background="{DynamicResource AccentSoftBrush}"
-                                    CornerRadius="7" Padding="9,4" Margin="8,0,0,0" VerticalAlignment="Center" Visibility="Collapsed">
-                                <TextBlock x:Name="TxtMainActiveKeys" FontSize="12.5" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}"/>
+
+                            <Border x:Name="HitRatePill" Grid.Column="1" Background="#2222C55E" BorderBrush="{DynamicResource SuccessBrush}"
+                                    BorderThickness="1" CornerRadius="10" Padding="7,2" Margin="6,0,0,0"
+                                    VerticalAlignment="Center" Visibility="Collapsed" Cursor="Hand"
+                                    MouseLeftButtonUp="HitRatePill_Click">
+                                <TextBlock x:Name="TxtHitRatePercent" Text="100.0%" FontSize="11.5" FontWeight="Bold"
+                                           Foreground="{DynamicResource SuccessBrush}"/>
                             </Border>
-                            <Button x:Name="BtnFavoriteCurrent" Grid.Column="2" Content="☆" ToolTip="收藏 / 取消收藏当前曲谱"
-                                    Style="{StaticResource CompactIconButton}" FontSize="15" Padding="8,3" Margin="8,0,0,0"
+
+                            <Border x:Name="MainKeysBadge" Grid.Column="2" Background="{DynamicResource AccentSoftBrush}"
+                                    CornerRadius="7" Padding="8,3" Margin="6,0,0,0" VerticalAlignment="Center" Visibility="Collapsed">
+                                <TextBlock x:Name="TxtMainActiveKeys" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}"/>
+                            </Border>
+
+                            <Button x:Name="BtnFavoriteCurrent" Grid.Column="3" Content="☆" ToolTip="收藏 / 取消收藏当前曲谱"
+                                    Style="{StaticResource CompactIconButton}" FontSize="15" Padding="8,3" Margin="6,0,0,0"
                                     VerticalAlignment="Center" Click="BtnFavoriteCurrent_Click"/>
                         </Grid>
 
-                        <!-- Exact Hit Rate & Smart Transpose Row -->
-                        <Border x:Name="HitRateBanner" Grid.Row="1"
-                                Background="{DynamicResource SurfaceAltBrush}"
-                                BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1"
-                                CornerRadius="8" Padding="9,6" Margin="0,0,0,8" Visibility="Collapsed">
-                            <Grid>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto"/>
-                                    <RowDefinition Height="Auto"/>
-                                </Grid.RowDefinitions>
-                                <Grid Grid.Row="0">
-                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                        <TextBlock Text="命中率 " FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
-                                        <TextBlock x:Name="TxtHitRatePercent" Text="100.0%" FontSize="13.5" FontWeight="Bold"
-                                                   Foreground="{DynamicResource SuccessBrush}" VerticalAlignment="Center"/>
-                                        <Border x:Name="BadgeTransposeState" Background="{DynamicResource AccentSoftBrush}"
-                                                CornerRadius="5" Padding="6,1" Margin="6,0,0,0" VerticalAlignment="Center" Visibility="Collapsed">
-                                            <TextBlock x:Name="TxtTransposeState" FontSize="11" FontWeight="SemiBold"
-                                                       Foreground="{DynamicResource AccentBrush}"/>
-                                        </Border>
-                                    </StackPanel>
-                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                        <Button x:Name="BtnResetTranspose" Content="还原" Style="{StaticResource GhostButton}"
-                                                Padding="7,2" FontSize="11" Margin="0,0,5,0" Visibility="Collapsed"
-                                                ToolTip="将移调和八度偏移恢复为 0" Click="BtnResetTranspose_Click"/>
-                                        <Button x:Name="BtnQuickSmartTranspose" Content="⚡ 智能移调" Style="{StaticResource GhostButton}"
-                                                Padding="8,2" FontSize="11.5"
-                                                ToolTip="自动计算当前游戏键位下精确命中率最高的移调与八度"
-                                                Click="BtnQuickSmartTranspose_Click"/>
-                                    </StackPanel>
-                                </Grid>
-                                <TextBlock x:Name="TxtHitRateSuggestion" Grid.Row="1"
-                                           FontSize="11.5" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
-                            </Grid>
-                        </Border>
+                        <!-- Row 1: Unified Mode Switcher (Game Play vs Local Preview) -->
+                        <Grid Grid.Row="1" Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
 
-                        <!-- Countdown Banner -->
+                            <Border Background="{DynamicResource SurfaceAltBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}"
+                                    BorderThickness="1" CornerRadius="8" Padding="3">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Button x:Name="BtnModeGamePlay" Grid.Column="0" Content="🎮 游戏演奏"
+                                            Style="{StaticResource PrimaryButton}" Padding="8,4" FontSize="12"
+                                            Click="BtnModeGamePlay_Click"/>
+                                    <Button x:Name="BtnModeLocalPreview" Grid.Column="1" Content="🔊 本地试听"
+                                            Style="{StaticResource GhostButton}" BorderThickness="0" Padding="8,4" FontSize="12"
+                                            ToolTip="使用系统内置 MIDI 音源在桌面直接试听，无需切入游戏"
+                                            Click="BtnModeLocalPreview_Click"/>
+                                </Grid>
+                            </Border>
+
+                            <Button x:Name="BtnPreviewMode" Grid.Column="1" Content="映射效果"
+                                    ToolTip="点击切换试听模式：映射效果（当前键位+移调） / 原曲音高"
+                                    Style="{StaticResource GhostButton}" Padding="8,4" FontSize="11.5" Margin="6,0,0,0"
+                                    Visibility="Collapsed" Click="BtnPreviewMode_Click"/>
+                        </Grid>
+
+                        <!-- Row 2: Countdown Banner -->
                         <Border x:Name="CountdownBanner" Grid.Row="2" Background="#33F59E0B" BorderBrush="{DynamicResource WarningBrush}"
                                 BorderThickness="1" CornerRadius="7" Padding="10,6" Margin="0,0,0,8" Visibility="Collapsed">
                             <TextBlock x:Name="TxtCountdownBanner" Foreground="{DynamicResource WarningBrush}" FontWeight="SemiBold" FontSize="12.5" TextWrapping="Wrap"/>
                         </Border>
 
-                        <!-- Progress Slider -->
-                        <Grid Grid.Row="3" Margin="0,4,0,10">
+                        <!-- Row 3: Progress Slider -->
+                        <Grid Grid.Row="3" Margin="0,0,0,10">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="42"/>
                                 <ColumnDefinition Width="*"/>
@@ -589,7 +592,7 @@
                                        HorizontalAlignment="Right" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
                         </Grid>
 
-                        <!-- Transport Buttons -->
+                        <!-- Row 4: Clean 5-Button Transport Bar -->
                         <Grid Grid.Row="4">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto"/>
@@ -608,51 +611,43 @@
                             <Button x:Name="BtnRepeatMode" Grid.Column="2" Content="⟲ 列表循环" Padding="8,6" FontSize="12"
                                     Style="{StaticResource GhostButton}" Click="BtnRepeatMode_Click"/>
                         </Grid>
+                    </Grid>
+                </Border>
 
-                        <!-- Local MIDI Preview & A-B Loop Bar -->
-                        <Grid Grid.Row="5" Margin="0,8,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
+                <!-- BOTTOM RIGHT: Unified Tabbed Card (Tuning & Loop | Tracks) -->
+                <Border Grid.Row="1" Style="{StaticResource CardBorder}" Padding="12,10">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
 
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <Button x:Name="BtnPreviewToggle" Content="🔊 试听" ToolTip="在桌面直接用系统 MIDI 音源试听（无需切入游戏）"
-                                        Style="{StaticResource GhostButton}" Padding="8,3" FontSize="11.5" Margin="0,0,4,0"
-                                        Click="BtnPreviewToggle_Click"/>
-                                <Button x:Name="BtnPreviewMode" Content="映射效果" ToolTip="点击切换试听模式：映射效果（当前21/36键+移调） / 原曲音高"
-                                        Style="{StaticResource GhostButton}" Padding="7,3" FontSize="11"
-                                        Click="BtnPreviewMode_Click"/>
-                            </StackPanel>
+                        <!-- Segmented Tab Switcher -->
+                        <Border Grid.Row="0" Background="{DynamicResource SurfaceAltBrush}" BorderBrush="{DynamicResource BorderBrushSubtle}"
+                                BorderThickness="1" CornerRadius="8" Padding="3" Margin="0,0,0,12">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Button x:Name="BtnRightTabTuning" Grid.Column="0" Content="🎛 调音与循环"
+                                        Style="{StaticResource PrimaryButton}" Padding="8,4" FontSize="12"
+                                        Click="BtnRightTabTuning_Click"/>
+                                <Button x:Name="BtnRightTabTracks" Grid.Column="1" Content="🎹 音轨 (0)"
+                                        Style="{StaticResource GhostButton}" BorderThickness="0" Padding="8,4" FontSize="12"
+                                        Click="BtnRightTabTracks_Click"/>
+                            </Grid>
+                        </Border>
 
-                            <TextBlock x:Name="TxtLoopRange" Grid.Column="1" Text="" FontSize="11" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Right"
-                                       VerticalAlignment="Center" Margin="6,0,6,0" TextTrimming="CharacterEllipsis"/>
-
-                            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                                <Button x:Name="BtnSetLoopA" Content="设A" ToolTip="将当前进度设为 A-B 循环起点"
-                                        Style="{StaticResource GhostButton}" Padding="6,3" FontSize="11" Margin="0,0,3,0"
-                                        Click="BtnSetLoopA_Click"/>
-                                <Button x:Name="BtnSetLoopB" Content="设B" ToolTip="将当前进度设为 A-B 循环终点"
-                                        Style="{StaticResource GhostButton}" Padding="6,3" FontSize="11" Margin="0,0,3,0"
-                                        Click="BtnSetLoopB_Click"/>
-                                <Button x:Name="BtnClearLoop" Content="✕" ToolTip="清除 A-B 区间循环"
-                                        Style="{StaticResource GhostButton}" Padding="6,3" FontSize="11"
-                                        Visibility="Collapsed" Click="BtnClearLoop_Click"/>
-                            </StackPanel>
-                        </Grid>
-
-                        <!-- Quick Speed / Transpose / Octave + Active Parameters Summary -->
-                        <Border Grid.Row="6" BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="0,1,0,0"
-                                Margin="0,10,0,0" Padding="0,10,0,0">
+                        <!-- TAB 1: Tuning, Smart Transpose & A-B Loop -->
+                        <ScrollViewer x:Name="PanelTabTuning" Grid.Row="1" VerticalScrollBarVisibility="Auto">
                             <StackPanel>
-                                <!-- Quick Speed Slider -->
-                                <Grid Margin="0,0,0,8">
+                                <!-- Speed Slider -->
+                                <Grid Margin="0,0,0,12">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="42"/>
                                         <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="42"/>
+                                        <ColumnDefinition Width="46"/>
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Text="倍速" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
                                     <Slider x:Name="SldQuickSpeed" Grid.Column="1" Minimum="0.5" Maximum="2.0" Value="1.0"
@@ -662,17 +657,17 @@
                                                HorizontalAlignment="Right" VerticalAlignment="Center"/>
                                 </Grid>
 
-                                <!-- Quick Transpose & Octave Steppers -->
-                                <Grid Margin="0,0,0,9">
+                                <!-- Transpose & Octave Steppers -->
+                                <Grid Margin="0,0,0,12">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="12"/>
+                                        <ColumnDefinition Width="10"/>
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
 
-                                    <Border Grid.Column="0" Background="{DynamicResource SurfaceAltBrush}" CornerRadius="7" Padding="8,4">
+                                    <Border Grid.Column="0" Background="{DynamicResource SurfaceAltBrush}" CornerRadius="7" Padding="9,6">
                                         <Grid>
-                                            <TextBlock Text="移调" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                                            <TextBlock Text="移调" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
                                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                                                 <Button Content="-" Style="{StaticResource CompactIconButton}" MinWidth="24" MinHeight="22" Padding="0" FontSize="12" Click="BtnQuickTransposeDown_Click"/>
                                                 <TextBlock x:Name="TxtQuickTransposeVal" Text="0" Width="28" TextAlignment="Center" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
@@ -681,9 +676,9 @@
                                         </Grid>
                                     </Border>
 
-                                    <Border Grid.Column="2" Background="{DynamicResource SurfaceAltBrush}" CornerRadius="7" Padding="8,4">
+                                    <Border Grid.Column="2" Background="{DynamicResource SurfaceAltBrush}" CornerRadius="7" Padding="9,6">
                                         <Grid>
-                                            <TextBlock Text="八度" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                                            <TextBlock Text="八度" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
                                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                                                 <Button Content="-" Style="{StaticResource CompactIconButton}" MinWidth="24" MinHeight="22" Padding="0" FontSize="12" Click="BtnQuickOctaveDown_Click"/>
                                                 <TextBlock x:Name="TxtQuickOctaveVal" Text="0" Width="28" TextAlignment="Center" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
@@ -693,56 +688,109 @@
                                     </Border>
                                 </Grid>
 
-                                <!-- Multi-line Active Playback Parameters Summary -->
+                                <!-- Smart Transpose & Hit-Rate Detail Card -->
+                                <Border x:Name="HitRateBanner" Background="{DynamicResource SurfaceAltBrush}"
+                                        BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1"
+                                        CornerRadius="8" Padding="10,8" Margin="0,0,0,12" Visibility="Collapsed">
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="Auto"/>
+                                        </Grid.RowDefinitions>
+                                        <Grid Grid.Row="0">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <TextBlock x:Name="TxtHitRateSuggestion" Text="✓ 调性匹配良好" FontSize="12"
+                                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                                <Border x:Name="BadgeTransposeState" Background="{DynamicResource AccentSoftBrush}"
+                                                        CornerRadius="5" Padding="6,1" Margin="6,0,0,0" VerticalAlignment="Center" Visibility="Collapsed">
+                                                    <TextBlock x:Name="TxtTransposeState" FontSize="11" FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource AccentBrush}"/>
+                                                </Border>
+                                            </StackPanel>
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                <Button x:Name="BtnResetTranspose" Content="还原" Style="{StaticResource GhostButton}"
+                                                        Padding="7,2" FontSize="11" Margin="0,0,5,0" Visibility="Collapsed"
+                                                        ToolTip="将移调和八度偏移恢复为 0" Click="BtnResetTranspose_Click"/>
+                                                <Button x:Name="BtnQuickSmartTranspose" Content="⚡ 智能移调" Style="{StaticResource GhostButton}"
+                                                        Padding="8,2" FontSize="11.5"
+                                                        ToolTip="自动计算当前游戏键位下精确命中率最高的移调与八度"
+                                                        Click="BtnQuickSmartTranspose_Click"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </Grid>
+                                </Border>
+
+                                <!-- A-B Loop Bar -->
+                                <Border Background="{DynamicResource SurfaceAltBrush}" CornerRadius="8" Padding="10,7" Margin="0,0,0,10">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="A-B 区间循环" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="TxtLoopRange" Grid.Column="1" Text="" FontSize="11.5" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Right"
+                                                   VerticalAlignment="Center" Margin="6,0,8,0" TextTrimming="CharacterEllipsis"/>
+                                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Button x:Name="BtnSetLoopA" Content="设A" ToolTip="将当前进度设为 A-B 循环起点"
+                                                    Style="{StaticResource GhostButton}" Padding="7,2" FontSize="11" Margin="0,0,4,0"
+                                                    Click="BtnSetLoopA_Click"/>
+                                            <Button x:Name="BtnSetLoopB" Content="设B" ToolTip="将当前进度设为 A-B 循环终点"
+                                                    Style="{StaticResource GhostButton}" Padding="7,2" FontSize="11" Margin="0,0,4,0"
+                                                    Click="BtnSetLoopB_Click"/>
+                                            <Button x:Name="BtnClearLoop" Content="✕" ToolTip="清除 A-B 区间循环"
+                                                    Style="{StaticResource GhostButton}" Padding="6,2" FontSize="11"
+                                                    Visibility="Collapsed" Click="BtnClearLoop_Click"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Global Active Parameters Summary -->
                                 <TextBlock x:Name="TxtParamsSummary" FontSize="11.5" LineHeight="18"
                                            Foreground="{DynamicResource TextSecondaryBrush}"
-                                           VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                           VerticalAlignment="Center" TextWrapping="Wrap" Margin="2,0,2,0"/>
                             </StackPanel>
-                        </Border>
-                    </Grid>
-                </Border>
+                        </ScrollViewer>
 
-                <!-- BOTTOM RIGHT: Current Song Tracks (Compact) -->
-                <Border Grid.Row="1" Style="{StaticResource CardBorder}" Padding="12,10">
-                    <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="*"/>
-                        </Grid.RowDefinitions>
+                        <!-- TAB 2: Current Song Tracks -->
+                        <Grid x:Name="PanelTabTracks" Grid.Row="1" Visibility="Collapsed">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
 
-                        <Grid Grid.Row="0" Margin="0,0,0,8">
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBlock Text="歌曲音轨" FontWeight="SemiBold" FontSize="13.5" VerticalAlignment="Center"/>
-                                <TextBlock x:Name="TxtQueueIndicator" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"
-                                           VerticalAlignment="Center" Margin="8,0,0,0"/>
-                            </StackPanel>
-                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                                <Button Content="仅主旋律" ToolTip="一键只保留高音主旋律/右手音轨"
-                                        Style="{StaticResource GhostButton}" Padding="6,2" FontSize="11" Margin="0,0,4,0" Click="BtnSoloHighTrack_Click"/>
-                                <Button Content="非鼓轨" ToolTip="勾选全部旋律与伴奏轨，自动跳过鼓轨"
-                                        Style="{StaticResource GhostButton}" Padding="6,2" FontSize="11" Margin="0,0,4,0" Click="BtnSelectAllTracks_Click"/>
-                                <Button Content="全选" Style="{StaticResource GhostButton}" Padding="6,2" FontSize="11" Click="BtnCheckAllTracks_Click"/>
-                            </StackPanel>
-                        </Grid>
+                            <Grid Grid.Row="0" Margin="0,0,0,8">
+                                <TextBlock x:Name="TxtQueueIndicator" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"
+                                           VerticalAlignment="Center"/>
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <Button Content="仅主旋律" ToolTip="一键只保留高音主旋律/右手音轨"
+                                            Style="{StaticResource GhostButton}" Padding="7,2" FontSize="11" Margin="0,0,4,0" Click="BtnSoloHighTrack_Click"/>
+                                    <Button Content="非鼓轨" ToolTip="勾选全部旋律与伴奏轨，自动跳过鼓轨"
+                                            Style="{StaticResource GhostButton}" Padding="7,2" FontSize="11" Margin="0,0,4,0" Click="BtnSelectAllTracks_Click"/>
+                                    <Button Content="全选" Style="{StaticResource GhostButton}" Padding="7,2" FontSize="11" Click="BtnCheckAllTracks_Click"/>
+                                </StackPanel>
+                            </Grid>
 
-                        <Grid Grid.Row="1">
-                            <ScrollViewer VerticalScrollBarVisibility="Auto">
-                                <ItemsControl x:Name="LstTracks">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <Border Background="{DynamicResource SurfaceAltBrush}" CornerRadius="6" Padding="8,5" Margin="0,0,0,5">
-                                                <CheckBox Content="{Binding DisplayName}" IsChecked="{Binding IsEnabled, Mode=TwoWay}"
-                                                          FontSize="12" Checked="TrackCheck_Changed" Unchecked="TrackCheck_Changed"/>
-                                            </Border>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                            </ScrollViewer>
+                            <Grid Grid.Row="1">
+                                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                    <ItemsControl x:Name="LstTracks">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Background="{DynamicResource SurfaceAltBrush}" CornerRadius="6" Padding="8,6" Margin="0,0,0,5">
+                                                    <CheckBox Content="{Binding DisplayName}" IsChecked="{Binding IsEnabled, Mode=TwoWay}"
+                                                              FontSize="12" Checked="TrackCheck_Changed" Unchecked="TrackCheck_Changed"/>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
 
-                            <TextBlock x:Name="TxtTracksEmpty" Text="请从左侧曲库选择一首曲谱查看音轨"
-                                       Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12"
-                                       HorizontalAlignment="Center" VerticalAlignment="Center"
-                                       IsHitTestVisible="False"/>
+                                <TextBlock x:Name="TxtTracksEmpty" Text="请从左侧曲库选择一首曲谱查看音轨"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                                           IsHitTestVisible="False"/>
+                            </Grid>
                         </Grid>
                     </Grid>
                 </Border>

@@ -150,6 +150,15 @@ var ignoreAfter = PitchMapper.EvaluateHitRate(mixedSong, genshin21, ignoreOpts, 
 Assert(Math.Abs(ignoreAfter.ExactHitPercent - ignoreBest.ExactHitPercent) < 0.01 && ignoreAfter.FoldedHits == 0,
     $"EvaluateHitRate & FindBestTranspose match identically under OutOfRange.Ignore (best={ignoreBest.ExactHitPercent}%, after={ignoreAfter.ExactHitPercent}%)");
 
+// 6c. Regression: 14-key Woyanisha + 100% C-major song with low octave notes MUST NEVER lower hit rate to 96% G-major!
+var woyanisha14 = presets.Single(p => p.Id == "genshin_woyanisha_14");
+var ruuLikeNotes = new[] { 48, 50, 52, 53, 55, 57, 59, 60, 62, 64, 65, 67, 69, 71, 72, 74, 76, 77, 79, 81, 83 };
+var ruuLikeSong = MidiParser.ParseBytes(SampleMidiGenerator.BuildSimpleMidi("RuuLike100", 71, ruuLikeNotes, 480), "ruu.mid");
+var ruuOrig = PitchMapper.EvaluateHitRate(ruuLikeSong, woyanisha14, foldOpts, 0, 0);
+var ruuBest = PitchMapper.FindBestTranspose(ruuLikeSong, woyanisha14, foldOpts);
+Assert(ruuOrig.ExactHitPercent == 100.0 && ruuBest.ExactHitPercent == 100.0 && ruuBest.TransposeSemitones == 0,
+    $"SmartTranspose on 14-key Woyanisha never degrades 100% C-major song (orig={ruuOrig.ExactHitPercent}%, best={ruuBest.ExactHitPercent}%, trans={ruuBest.TransposeSemitones}, oct={ruuBest.OctaveShift})");
+
 var defaultAutoCfg = new AppConfig();
 Assert(!defaultAutoCfg.AutoSmartTransposeBelowThreshold && defaultAutoCfg.SmartTransposeThresholdPercent == 85,
     $"AppConfig auto smart transpose defaults clean (enabled={defaultAutoCfg.AutoSmartTransposeBelowThreshold}, threshold={defaultAutoCfg.SmartTransposeThresholdPercent}%)");

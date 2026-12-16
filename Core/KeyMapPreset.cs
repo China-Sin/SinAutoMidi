@@ -451,10 +451,11 @@ public static class PitchMapper
         double targetCenter = (min + max) / 2.0;
         bool countFolded = options.OutOfRange == OutOfRangePolicy.FoldOctave;
 
-        double bestScore = double.NegativeInfinity;
+        int bestExactTotal = -1;
+        int bestExactInRange = -1;
+        double bestTieScore = double.NegativeInfinity;
         int bestTrans = 0;
         int bestOct = 0;
-        int bestExact = 0;
 
         for (int oct = -2; oct <= 2; oct++)
         {
@@ -485,19 +486,29 @@ public static class PitchMapper
                     }
                 }
 
-                // Strongly prefer exact in-range hits, then folded exact hits (when FoldOctave is active), then smaller transposition
-                double score = exactInRange * 3.0 + exactFolded * 1.4 - (distSum / eligible.Count) * 0.05 - Math.Abs(trans) * 0.02 - Math.Abs(oct) * 0.01;
-                if (score > bestScore)
+                // Strict lexicographic priority:
+                // 1) Maximize total exact hits (in-range + folded) — NEVER sacrifice pitch accuracy for fewer octave folds!
+                // 2) Tie-break by more exact in-range hits (fewer octave folds).
+                // 3) Tie-break by closer to range center & smaller transposition/octave shift.
+                int exactTotal = exactInRange + exactFolded;
+                double tieScore = -(distSum / eligible.Count) * 0.05 - Math.Abs(trans) * 0.02 - Math.Abs(oct) * 0.01;
+
+                bool isBetter = exactTotal > bestExactTotal
+                    || (exactTotal == bestExactTotal && exactInRange > bestExactInRange)
+                    || (exactTotal == bestExactTotal && exactInRange == bestExactInRange && tieScore > bestTieScore);
+
+                if (isBetter)
                 {
-                    bestScore = score;
+                    bestExactTotal = exactTotal;
+                    bestExactInRange = exactInRange;
+                    bestTieScore = tieScore;
                     bestTrans = trans;
                     bestOct = oct;
-                    bestExact = exactInRange + exactFolded;
                 }
             }
         }
 
-        double pct = Math.Round(100.0 * bestExact / eligible.Count, 1);
-        return new SmartTransposeResult(bestTrans, bestOct, pct, bestExact, eligible.Count);
+        double pct = Math.Round(100.0 * bestExactTotal / eligible.Count, 1);
+        return new SmartTransposeResult(bestTrans, bestOct, pct, bestExactTotal, eligible.Count);
     }
 }

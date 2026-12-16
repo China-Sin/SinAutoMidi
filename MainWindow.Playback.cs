@@ -206,15 +206,19 @@ public partial class MainWindow
     {
         if (_currentSong == null)
         {
-            TxtCurrentMeta.Text = "请在左侧曲库中选择一首 .mid 曲谱";
+            TxtCurrentMeta.Text = "请在左侧曲库中选择一首曲谱";
             if (HitRateBanner != null) HitRateBanner.Visibility = Visibility.Collapsed;
+            if (HitRatePill != null) HitRatePill.Visibility = Visibility.Collapsed;
+            if (BtnRightTabTracks != null) BtnRightTabTracks.Content = "🎹 音轨 (0)";
             return;
         }
 
         TxtCurrentMeta.Text = $"时长 {LibrarySongItem.FormatMs(_currentSong.DurationMs)} · BPM {_currentSong.InitialBpm:0.#} · {_currentSong.Tracks.Count} 轨";
+        if (BtnRightTabTracks != null) BtnRightTabTracks.Content = $"🎹 音轨 ({_currentTracks.Count})";
 
         if (HitRateBanner == null) return;
         HitRateBanner.Visibility = Visibility.Visible;
+        if (HitRatePill != null) HitRatePill.Visibility = Visibility.Visible;
 
         var opts = BuildPlaybackOptions();
         var eval = PitchMapper.EvaluateHitRate(_currentSong, _currentPreset, opts);
@@ -227,16 +231,35 @@ public partial class MainWindow
             && (best.TransposeSemitones != _transposeSemitones || best.OctaveShift != _octaveShift);
 
         TxtHitRatePercent.Text = $"{eval.ExactHitPercent:0.0}%";
+        Brush hitBrush;
+        Color pillBg;
         if (!belowThreshold)
-            TxtHitRatePercent.Foreground = (Brush)FindResource("SuccessBrush");
+        {
+            hitBrush = (Brush)FindResource("SuccessBrush");
+            pillBg = Color.FromArgb(34, 34, 197, 94);
+        }
         else if (eval.ExactHitPercent < Math.Max(60, threshold - 20))
-            TxtHitRatePercent.Foreground = (Brush)FindResource("DangerBrush");
+        {
+            hitBrush = (Brush)FindResource("DangerBrush");
+            pillBg = Color.FromArgb(34, 239, 68, 68);
+        }
         else
-            TxtHitRatePercent.Foreground = (Brush)FindResource("WarningBrush");
+        {
+            hitBrush = (Brush)FindResource("WarningBrush");
+            pillBg = Color.FromArgb(34, 245, 158, 11);
+        }
+        TxtHitRatePercent.Foreground = hitBrush;
+        if (HitRatePill != null)
+        {
+            HitRatePill.BorderBrush = hitBrush;
+            HitRatePill.Background = new SolidColorBrush(pillBg);
+        }
 
-        HitRateBanner.ToolTip = _config.OutOfRange == OutOfRangePolicy.FoldOctave
+        string hitTooltip = _config.OutOfRange == OutOfRangePolicy.FoldOctave
             ? $"当前键位「{_currentPreset.Name}」精确命中率：{eval.ExactHitPercent:0.0}%（{eval.ExactHits}/{eval.TotalNotes} 音符）\n其中原音域直接命中：{eval.InRangeHitPercent:0.0}%（{eval.InRangeHits}），八度折返精确命中：{eval.FoldedHits}"
             : $"当前键位「{_currentPreset.Name}」原音域精确命中率：{eval.ExactHitPercent:0.0}%（{eval.ExactHits}/{eval.TotalNotes} 音符）";
+        HitRateBanner.ToolTip = hitTooltip;
+        if (HitRatePill != null) HitRatePill.ToolTip = hitTooltip + "\n点击跳转到调音与移调面板";
 
         if (isTransposed)
         {
@@ -578,9 +601,67 @@ public partial class MainWindow
     }
 
 
+    // ---------------- Option B Mode Switcher & Right Tabs ----------------
+
+    private void BtnModeGamePlay_Click(object sender, RoutedEventArgs e) => SetTransportMode(localPreview: false);
+    private void BtnModeLocalPreview_Click(object sender, RoutedEventArgs e) => SetTransportMode(localPreview: true);
+
+    private void SetTransportMode(bool localPreview)
+    {
+        if (_isLocalPreviewMode == localPreview) return;
+        _isLocalPreviewMode = localPreview;
+
+        if (_isLocalPreviewMode)
+        {
+            if (_engine.State == PlaybackState.Playing || _engine.State == PlaybackState.CountingDown)
+                _engine.Stop();
+            BtnModeGamePlay.Style = (Style)FindResource("GhostButton");
+            BtnModeGamePlay.BorderThickness = new Thickness(0);
+            BtnModeLocalPreview.Style = (Style)FindResource("PrimaryButton");
+            BtnModeLocalPreview.BorderThickness = new Thickness(0);
+            BtnPreviewMode.Visibility = Visibility.Visible;
+            UpdatePreviewButtonVisual(_previewEngine.IsPlaying);
+            SetStatus("已切换至「本地试听」模式（点击主按钮即可用系统 MIDI 音源试听）");
+        }
+        else
+        {
+            if (_previewEngine.IsPlaying) _previewEngine.Stop();
+            BtnModeGamePlay.Style = (Style)FindResource("PrimaryButton");
+            BtnModeGamePlay.BorderThickness = new Thickness(0);
+            BtnModeLocalPreview.Style = (Style)FindResource("GhostButton");
+            BtnModeLocalPreview.BorderThickness = new Thickness(0);
+            BtnPreviewMode.Visibility = Visibility.Collapsed;
+            BtnPlayPause.Content = _engine.State == PlaybackState.Paused ? "▶ 继续演奏" : "▶ 开始演奏";
+            SetStatus("已切换至「游戏演奏」模式");
+        }
+    }
+
+    private void BtnRightTabTuning_Click(object sender, RoutedEventArgs e) => SwitchRightTab(0);
+    private void BtnRightTabTracks_Click(object sender, RoutedEventArgs e) => SwitchRightTab(1);
+    private void HitRatePill_Click(object sender, MouseButtonEventArgs e) => SwitchRightTab(0);
+
+    private void SwitchRightTab(int idx)
+    {
+        _rightTabIndex = idx;
+        PanelTabTuning.Visibility = idx == 0 ? Visibility.Visible : Visibility.Collapsed;
+        PanelTabTracks.Visibility = idx == 1 ? Visibility.Visible : Visibility.Collapsed;
+
+        BtnRightTabTuning.Style = (Style)FindResource(idx == 0 ? "PrimaryButton" : "GhostButton");
+        BtnRightTabTuning.BorderThickness = new Thickness(0);
+        BtnRightTabTracks.Style = (Style)FindResource(idx == 1 ? "PrimaryButton" : "GhostButton");
+        BtnRightTabTracks.BorderThickness = new Thickness(0);
+    }
+
     // ---------------- Transport & Settings Handlers ----------------
 
-    private void BtnPlayPause_Click(object sender, RoutedEventArgs e) => TogglePlayPause();
+    private void BtnPlayPause_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isLocalPreviewMode)
+            ToggleLocalPreview();
+        else
+            TogglePlayPause();
+    }
+
     private void BtnStop_Click(object sender, RoutedEventArgs e) => EmergencyStop();
     private void BtnPrev_Click(object sender, RoutedEventArgs e) => PlayPrevSong();
     private void BtnNext_Click(object sender, RoutedEventArgs e) => PlayNextSong();
@@ -615,7 +696,7 @@ public partial class MainWindow
             _engine.Seek(SldProgress.Value, _currentPreset, BuildPlaybackOptions());
     }
 
-    private void BtnPreviewToggle_Click(object sender, RoutedEventArgs e)
+    private void ToggleLocalPreview()
     {
         if (_previewEngine.IsPlaying)
         {
@@ -658,9 +739,8 @@ public partial class MainWindow
 
     private void UpdatePreviewButtonVisual(bool playing)
     {
-        if (BtnPreviewToggle == null) return;
-        BtnPreviewToggle.Content = playing ? "⏹ 停听" : "🔊 试听";
-        BtnPreviewToggle.Style = (Style)FindResource(playing ? "PrimaryButton" : "GhostButton");
+        if (BtnPlayPause == null || !_isLocalPreviewMode) return;
+        BtnPlayPause.Content = playing ? "⏹ 停止试听" : "🔊 开始试听";
     }
 
     private void BtnSetLoopA_Click(object sender, RoutedEventArgs e)
