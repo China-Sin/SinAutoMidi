@@ -677,12 +677,6 @@ public partial class MainWindow
         }
     }
 
-    private void LstLibrary_MouseDoubleClick(object sender, MouseButtonEventArgs e)
-    {
-        if (LstLibrary.SelectedItem is LibrarySongItem item && LoadSongByPath(item.FilePath))
-            StartActiveModeFromBeginning(skipCountdown: false);
-    }
-
     private void LstLibrary_ContextMenuOpening(object sender, ContextMenuEventArgs e)
     {
         // Populate "添加到列表" submenu dynamically

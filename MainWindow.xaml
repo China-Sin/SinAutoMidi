@@ -212,7 +212,6 @@
                                      VirtualizingStackPanel.IsVirtualizing="True"
                                      VirtualizingStackPanel.VirtualizationMode="Recycling"
                                      ScrollViewer.CanContentScroll="True"
-                                     MouseDoubleClick="LstLibrary_MouseDoubleClick"
                                      SelectionChanged="LstLibrary_SelectionChanged"
                                      ContextMenuOpening="LstLibrary_ContextMenuOpening">
                                 <ListBox.ItemTemplate>
@@ -267,7 +266,7 @@
                         </Grid>
 
                         <TextBlock x:Name="TxtListFooterHint" Grid.Row="4"
-                                   Text="提示：双击演奏；右键曲目可添加到自定义列表或删除本地文件"
+                                   Text="提示：单击选曲；右键曲目可添加到自定义列表或删除本地文件"
                                    FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,8,0,0"/>
                     </Grid>
 
@@ -507,36 +506,50 @@
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
 
-                        <!-- Row 0: Title + Meta + Compact Hit-Rate Pill + Active Keys + Favorite -->
+                        <!-- Row 0: Title + Compact Hit-Rate Pill + Favorite | Meta + Active Keys -->
                         <Grid Grid.Row="0" Margin="0,0,0,10">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <StackPanel>
-                                <TextBlock x:Name="TxtCurrentTitle" Text="未选择曲谱" FontSize="16.5" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+
+                            <!-- Line 1: Fixed-layout Title + HitRatePill + Favorite (never shifts when keys flash) -->
+                            <Grid Grid.Row="0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="TxtCurrentTitle" Text="未选择曲谱" FontSize="16.5" FontWeight="Bold"
+                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+
+                                <Border x:Name="HitRatePill" Grid.Column="1" Background="#2222C55E" BorderBrush="{DynamicResource SuccessBrush}"
+                                        BorderThickness="1" CornerRadius="10" Padding="7,2" Margin="6,0,0,0"
+                                        VerticalAlignment="Center" Visibility="Collapsed" Cursor="Hand"
+                                        MouseLeftButtonUp="HitRatePill_Click">
+                                    <TextBlock x:Name="TxtHitRatePercent" Text="100.0%" FontSize="11.5" FontWeight="Bold"
+                                               Foreground="{DynamicResource SuccessBrush}"/>
+                                </Border>
+
+                                <Button x:Name="BtnFavoriteCurrent" Grid.Column="2" Content="☆" ToolTip="收藏 / 取消收藏当前曲谱"
+                                        Style="{StaticResource CompactIconButton}" FontSize="15" Padding="8,3" Margin="6,0,0,0"
+                                        VerticalAlignment="Center" Click="BtnFavoriteCurrent_Click"/>
+                            </Grid>
+
+                            <!-- Line 2: Meta on left + Live Active Keys badge right-aligned -->
+                            <Grid Grid.Row="1" Margin="0,4,0,0" MinHeight="20">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
                                 <TextBlock x:Name="TxtCurrentMeta" Text="请在左侧曲库中选择一首曲谱"
-                                           FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0"/>
-                            </StackPanel>
-
-                            <Border x:Name="HitRatePill" Grid.Column="1" Background="#2222C55E" BorderBrush="{DynamicResource SuccessBrush}"
-                                    BorderThickness="1" CornerRadius="10" Padding="7,2" Margin="6,0,0,0"
-                                    VerticalAlignment="Center" Visibility="Collapsed" Cursor="Hand"
-                                    MouseLeftButtonUp="HitRatePill_Click">
-                                <TextBlock x:Name="TxtHitRatePercent" Text="100.0%" FontSize="11.5" FontWeight="Bold"
-                                           Foreground="{DynamicResource SuccessBrush}"/>
-                            </Border>
-
-                            <Border x:Name="MainKeysBadge" Grid.Column="2" Background="{DynamicResource AccentSoftBrush}"
-                                    CornerRadius="7" Padding="8,3" Margin="6,0,0,0" VerticalAlignment="Center" Visibility="Collapsed">
-                                <TextBlock x:Name="TxtMainActiveKeys" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}"/>
-                            </Border>
-
-                            <Button x:Name="BtnFavoriteCurrent" Grid.Column="3" Content="☆" ToolTip="收藏 / 取消收藏当前曲谱"
-                                    Style="{StaticResource CompactIconButton}" FontSize="15" Padding="8,3" Margin="6,0,0,0"
-                                    VerticalAlignment="Center" Click="BtnFavoriteCurrent_Click"/>
+                                           FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"
+                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                <Border x:Name="MainKeysBadge" Grid.Column="1" Background="{DynamicResource AccentSoftBrush}"
+                                        CornerRadius="6" Padding="7,1" Margin="8,0,0,0" VerticalAlignment="Center" Visibility="Collapsed">
+                                    <TextBlock x:Name="TxtMainActiveKeys" FontSize="11.5" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}"/>
+                                </Border>
+                            </Grid>
                         </Grid>
 
                         <!-- Row 1: Unified Mode Switcher (Game Play vs Local Preview) -->
