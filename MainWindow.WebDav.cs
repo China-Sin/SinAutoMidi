@@ -17,11 +17,68 @@ public partial class MainWindow
 {
     // ---------------- WebDAV Auto & Manual Upload / Sync ----------------
 
+    private bool _webDavDirty;
+    private System.Windows.Threading.DispatcherTimer? _webDavSyncTimer;
+
+    private void UpdateWebDavSyncTimer()
+    {
+        if (_webDavSyncTimer == null)
+        {
+            _webDavSyncTimer = new System.Windows.Threading.DispatcherTimer();
+            _webDavSyncTimer.Tick += (_, _) => _ = RunPeriodicWebDavUploadIfDirtyAsync();
+        }
+
+        _webDavSyncTimer.Stop();
+        int mins = _config.WebDav.AutoSyncIntervalMinutes;
+        if (_config.WebDav.Enabled && _config.WebDav.AutoUploadFavorites && _config.WebDav.IsConfigured && mins > 0)
+        {
+            _webDavSyncTimer.Interval = TimeSpan.FromMinutes(Math.Clamp(mins, 1, 1440));
+            _webDavSyncTimer.Start();
+        }
+    }
+
+    private async Task RunPeriodicWebDavUploadIfDirtyAsync()
+    {
+        if (_isClosing || !_webDavDirty) return;
+        if (!_config.WebDav.Enabled || !_config.WebDav.AutoUploadFavorites || !_config.WebDav.IsConfigured)
+            return;
+
+        _webDavDirty = false;
+        try
+        {
+            var res = await _webDavService.UploadFavoritesAsync(_config);
+            if (!_isClosing)
+            {
+                SetStatus(res.Success ? $"☁ 定时同步成功：{res.Message}" : res.Message,
+                    res.Success ? StatusLevel.Success : StatusLevel.Warning);
+            }
+        }
+        catch
+        {
+            // Keep dirty for next scheduled check if transient error occurs
+            _webDavDirty = true;
+        }
+    }
+
     private void ScheduleAutoUploadFavorites()
     {
         if (!_config.WebDav.Enabled || !_config.WebDav.AutoUploadFavorites || !_config.WebDav.IsConfigured)
             return;
 
+        int intervalMins = _config.WebDav.AutoSyncIntervalMinutes;
+        if (intervalMins == 0)
+            return; // 仅手动上传
+
+        if (intervalMins > 0)
+        {
+            // 定时检查模式（默认每 30 分钟）：仅标记有变动，不频繁弹窗/刷状态栏
+            _webDavDirty = true;
+            if (_webDavSyncTimer == null || !_webDavSyncTimer.IsEnabled)
+                UpdateWebDavSyncTimer();
+            return;
+        }
+
+        // intervalMins < 0: 变动后立即上传（2 秒防抖）
         _autoUploadCts?.Cancel();
         _autoUploadCts?.Dispose();
         _autoUploadCts = new CancellationTokenSource();

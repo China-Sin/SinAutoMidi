@@ -104,6 +104,7 @@ public partial class SettingsWindow : Window
         TxtWebDavUser.Text = _config.WebDav.Username;
         PwdWebDavPass.Password = CredentialVault.Unprotect(_config.WebDav.EncryptedPassword);
         ChkWebDavAutoUpload.IsChecked = _config.WebDav.AutoUploadFavorites;
+        SelectComboByTag(CmbWebDavInterval, _config.WebDav.AutoSyncIntervalMinutes.ToString(), 0);
         ChkWebDavAutoSyncStartup.IsChecked = _config.WebDav.AutoSyncOnStartup;
         RefreshWebDavLastSyncText();
 
@@ -170,6 +171,7 @@ public partial class SettingsWindow : Window
         _config.WebDav.Username = TxtWebDavUser.Text.Trim();
         _config.WebDav.EncryptedPassword = CredentialVault.Protect(PwdWebDavPass.Password);
         _config.WebDav.AutoUploadFavorites = ChkWebDavAutoUpload.IsChecked == true;
+        _config.WebDav.AutoSyncIntervalMinutes = GetComboTagInt(CmbWebDavInterval, 30);
         _config.WebDav.AutoSyncOnStartup = ChkWebDavAutoSyncStartup.IsChecked == true;
     }
 

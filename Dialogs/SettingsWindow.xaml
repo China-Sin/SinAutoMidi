@@ -306,8 +306,25 @@
 
                     <StackPanel Margin="0,4,0,12">
                         <CheckBox x:Name="ChkWebDavAutoUpload"
-                                  Content="收藏夹或自定义列表变动时自动上传到 WebDAV"
-                                  Margin="0,0,0,7"/>
+                                  Content="收藏夹、歌单或单曲调音变动时自动上传到 WebDAV"
+                                  Margin="0,0,0,8"/>
+
+                        <Grid Margin="0,0,0,9">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="86"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="自动上传频率" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <ComboBox x:Name="CmbWebDavInterval" Grid.Column="1">
+                                <ComboBoxItem Content="每 30 分钟检查一次（默认）" Tag="30" IsSelected="True"/>
+                                <ComboBoxItem Content="每 15 分钟检查一次" Tag="15"/>
+                                <ComboBoxItem Content="每 60 分钟检查一次" Tag="60"/>
+                                <ComboBoxItem Content="每 5 分钟检查一次" Tag="5"/>
+                                <ComboBoxItem Content="变动后立即上传" Tag="-1"/>
+                                <ComboBoxItem Content="仅手动上传" Tag="0"/>
+                            </ComboBox>
+                        </Grid>
+
                         <CheckBox x:Name="ChkWebDavAutoSyncStartup"
                                   Content="软件启动时自动从 WebDAV 拉取并合并收藏夹"/>
                     </StackPanel>

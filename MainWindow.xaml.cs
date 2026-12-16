@@ -156,6 +156,7 @@ public partial class MainWindow : Window
         }
         UpdateFloatingToggleVisual();
 
+        UpdateWebDavSyncTimer();
         if (_config.WebDav.Enabled && _config.WebDav.AutoSyncOnStartup && _config.WebDav.IsConfigured)
         {
             await RunWebDavSyncAsync(isSilentStartup: true);
@@ -179,6 +180,7 @@ public partial class MainWindow : Window
     private void MainWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
         _isClosing = true;
+        _webDavSyncTimer?.Stop();
         _onlineSearchCts?.Cancel();
         _onlineSearchCts?.Dispose();
         _autoUploadCts?.Cancel();
@@ -506,6 +508,7 @@ public partial class MainWindow : Window
                 TryAutoSmartTransposeIfBelowThreshold(silent: true);
 
             ApplyHotkeys();
+            UpdateWebDavSyncTimer();
             ApplyLiveTransposeIfPlaying();
             UpdateSongMetaText();
             UpdateParamsSummary();

@@ -94,6 +94,7 @@ public sealed class WebDavConfig
     public string Username { get; set; } = string.Empty;
     public string EncryptedPassword { get; set; } = string.Empty;
     public bool AutoUploadFavorites { get; set; } = true;
+    public int AutoSyncIntervalMinutes { get; set; } = 30; // 默认每 30 分钟检查一次（0=仅手动，-1=变动后立即）
     public bool AutoSyncOnStartup { get; set; } = false;
     public string LastSyncUtc { get; set; } = string.Empty;
 
