@@ -81,6 +81,7 @@ public partial class SettingsWindow : Window
         SldHitRateThreshold.Value = threshold;
         UpdateThresholdLabel(threshold);
         ChkAutoSmartTranspose.IsChecked = _config.AutoSmartTransposeBelowThreshold;
+        PanelHitRateThreshold.Visibility = _config.AutoSmartTransposeBelowThreshold ? Visibility.Visible : Visibility.Collapsed;
 
         SldChordSpread.Value = Math.Clamp(_config.ChordSpreadMs, 0, 25);
         SldHumanize.Value = Math.Clamp(_config.HumanizeMs, 0, 15);
@@ -283,6 +284,20 @@ public partial class SettingsWindow : Window
             ChkAutoSmartTranspose.Content = $"切歌 / 换键位时，精确命中率低于 {threshold}% 自动开启智能移调";
     }
 
+    private void ChkAutoSmartTranspose_Changed(object sender, RoutedEventArgs e)
+    {
+        if (PanelHitRateThreshold != null)
+            PanelHitRateThreshold.Visibility = ChkAutoSmartTranspose.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        if (!_isInitializing) UpdateHitRateHint();
+    }
+
+    private void BtnToggleAdvanced_Click(object sender, RoutedEventArgs e)
+    {
+        bool show = PanelAdvancedPlayback.Visibility != Visibility.Visible;
+        PanelAdvancedPlayback.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        TxtAdvancedArrow.Text = show ? "▴" : "▾";
+    }
+
     private void Option_Changed(object sender, RoutedEventArgs e)
     {
         if (!_isInitializing)
@@ -380,6 +395,7 @@ public partial class SettingsWindow : Window
             SldHitRateThreshold.Value = 85;
             UpdateThresholdLabel(85);
             ChkAutoSmartTranspose.IsChecked = false;
+            PanelHitRateThreshold.Visibility = Visibility.Collapsed;
             SldChordSpread.Value = 0;
             SldHumanize.Value = 0;
             SldSameKeyGap.Value = 12;

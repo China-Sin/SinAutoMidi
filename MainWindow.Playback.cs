@@ -410,8 +410,23 @@ public partial class MainWindow
         SetStatus("已紧急停止并释放所有按键", StatusLevel.Warning);
     }
 
-    private async void PlayPrevSong() => await StepActiveListAsync(-1, autoStart: _engine.State == PlaybackState.Playing);
-    private async void PlayNextSong() => await StepActiveListAsync(+1, autoStart: _engine.State == PlaybackState.Playing);
+    private void StartActiveModeFromBeginning(bool skipCountdown)
+    {
+        if (_currentSong == null) return;
+        if (_isLocalPreviewMode)
+        {
+            if (_engine.State != PlaybackState.Stopped) _engine.Stop();
+            _previewEngine.Start(_currentSong, _currentPreset, BuildPlaybackOptions(), _previewMode, 0);
+        }
+        else
+        {
+            _previewEngine.Stop();
+            _engine.StartFromBeginning(_currentPreset, BuildPlaybackOptions(), skipCountdown: skipCountdown);
+        }
+    }
+
+    private async void PlayPrevSong() => await StepActiveListAsync(-1, autoStart: false);
+    private async void PlayNextSong() => await StepActiveListAsync(+1, autoStart: false);
 
     private async Task StepActiveListAsync(int delta, bool autoStart)
     {
@@ -453,7 +468,7 @@ public partial class MainWindow
             if (await DownloadAndLoadOnlineTrackAsync(target, null))
             {
                 if (autoStart)
-                    _engine.StartFromBeginning(_currentPreset, BuildPlaybackOptions(), skipCountdown: true);
+                    StartActiveModeFromBeginning(skipCountdown: true);
                 else
                     SetStatus($"已切换曲目：{target.Title}");
             }
@@ -488,7 +503,7 @@ public partial class MainWindow
         if (LoadSongByPath(queue[nextLocalIdx].FilePath))
         {
             if (autoStart)
-                _engine.StartFromBeginning(_currentPreset, BuildPlaybackOptions(), skipCountdown: true);
+                StartActiveModeFromBeginning(skipCountdown: true);
             else
                 SetStatus($"已切换曲目：{_currentSong?.Title}");
         }

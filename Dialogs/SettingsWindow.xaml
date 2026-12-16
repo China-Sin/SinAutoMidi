@@ -21,40 +21,17 @@
             <Button x:Name="BtnTabWebDav" Content="云同步 (WebDAV)" Style="{StaticResource GhostButton}" Click="BtnTabWebDav_Click"/>
         </StackPanel>
 
-        <!-- TAB 1: Playback Parameters (Global only; per-song speed/transpose/octave live on main panel) -->
+        <!-- TAB 1: Playback Parameters (Option 1: High-Frequency Base + Collapsible Advanced Drawer) -->
         <Border x:Name="PanelPlayback" Grid.Row="1" Style="{StaticResource CardBorder}">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <StackPanel>
-                    <TextBlock Text="智能移调策略" FontWeight="SemiBold" Margin="0,0,0,10"/>
-
-                    <!-- Hit Rate Threshold + Auto Smart Transpose -->
-                    <Grid Margin="0,0,0,8">
+                    <!-- Row 1: Countdown + Press Mode -->
+                    <Grid Margin="0,0,0,14">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="78"/>
                             <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="52"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Text="命中率阈值" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"
-                                   ToolTip="低于此精确命中率时，主界面会醒目提示建议开启智能移调；勾选下方开关则自动开启"/>
-                        <Slider x:Name="SldHitRateThreshold" Grid.Column="1" Minimum="50" Maximum="99" Value="85"
-                                TickFrequency="1" IsSnapToTickEnabled="True" VerticalAlignment="Center"
-                                ValueChanged="SldHitRateThreshold_ValueChanged"/>
-                        <TextBlock x:Name="TxtHitRateThresholdVal" Grid.Column="2" Text="85%" HorizontalAlignment="Right" VerticalAlignment="Center"
-                                   FontWeight="SemiBold" Foreground="{DynamicResource WarningBrush}"/>
-                    </Grid>
-
-                    <CheckBox x:Name="ChkAutoSmartTranspose"
-                              Content="切歌 / 换键位时，精确命中率低于 85% 自动开启智能移调"
-                              IsChecked="False" Margin="0,0,0,12"
-                              Checked="Option_Changed" Unchecked="Option_Changed"/>
-
-                    <Border Height="1" Background="{DynamicResource BorderBrushSubtle}" Margin="0,2,0,12"/>
-                    <TextBlock Text="音域与按键行为" FontWeight="SemiBold" Margin="0,0,0,10"/>
-
-                    <!-- Countdown -->
-                    <Grid Margin="0,0,0,10">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="78"/>
+                            <ColumnDefinition Width="16"/>
+                            <ColumnDefinition Width="68"/>
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
                         <TextBlock Text="开弹倒计时" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"/>
@@ -65,89 +42,46 @@
                             <ComboBoxItem Content="5 秒" Tag="5"/>
                             <ComboBoxItem Content="8 秒" Tag="8"/>
                         </ComboBox>
-                    </Grid>
 
-                    <!-- Press Mode + OutOfRange -->
-                    <Grid Margin="0,0,0,12">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="78"/>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="16"/>
-                            <ColumnDefinition Width="78"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Text="按键模式" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"/>
-                        <ComboBox x:Name="CmbPressMode" Grid.Column="1" SelectionChanged="Option_Changed"
+                        <TextBlock Grid.Column="3" Text="按键模式" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        <ComboBox x:Name="CmbPressMode" Grid.Column="4" SelectionChanged="Option_Changed"
                                   ToolTip="短按弹拨适合诗琴/古筝/琵琶；跟随延音适合笛子/二胡">
                             <ComboBoxItem Content="短按弹拨" Tag="0" IsSelected="True"/>
                             <ComboBoxItem Content="跟随延音" Tag="1"/>
                         </ComboBox>
-
-                        <TextBlock Grid.Column="3" Text="超音域处理" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"/>
-                        <ComboBox x:Name="CmbOutOfRange" Grid.Column="4" SelectionChanged="Option_Changed">
-                            <ComboBoxItem Content="八度折返" Tag="0" IsSelected="True"/>
-                            <ComboBoxItem Content="吸附边界" Tag="1"/>
-                            <ComboBoxItem Content="忽略超音域" Tag="2"/>
-                        </ComboBox>
                     </Grid>
 
-                    <!-- Checkboxes -->
-                    <StackPanel Margin="0,2,0,8">
-                        <CheckBox x:Name="ChkSkipDrums" Content="跳过打击乐 (MIDI Channel 10 鼓点)" IsChecked="True" Margin="0,0,0,7"
-                                  Checked="Option_Changed" Unchecked="Option_Changed"/>
-                        <CheckBox x:Name="ChkNearestSemitone" Content="21 键遇到半音时自动吸附到最近自然音" IsChecked="True" Margin="0,0,0,7"
-                                  Checked="Option_Changed" Unchecked="Option_Changed"/>
-                        <CheckBox x:Name="ChkOnlyGameFocused" Content="仅在目标游戏窗口位于前台时发送按键" IsChecked="False"
-                                  Checked="Option_Changed" Unchecked="Option_Changed"/>
-                    </StackPanel>
+                    <!-- Row 2: Auto Smart Transpose + Conditional Threshold Slider -->
+                    <CheckBox x:Name="ChkAutoSmartTranspose"
+                              Content="切歌 / 换键位时，精确命中率低于 85% 自动开启智能移调"
+                              IsChecked="False" Margin="0,0,0,8"
+                              Checked="ChkAutoSmartTranspose_Changed" Unchecked="ChkAutoSmartTranspose_Changed"/>
 
-                    <Border Height="1" Background="{DynamicResource BorderBrushSubtle}" Margin="0,4,0,10"/>
-                    <TextBlock Text="防吞键与拟人化微调" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                    <Border x:Name="PanelHitRateThreshold" Background="{DynamicResource SurfaceAltBrush}"
+                            CornerRadius="7" Padding="10,7" Margin="22,0,0,12" Visibility="Collapsed">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="74"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="46"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="命中率阈值" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"
+                                       ToolTip="低于此精确命中率时自动触发智能移调"/>
+                            <Slider x:Name="SldHitRateThreshold" Grid.Column="1" Minimum="50" Maximum="99" Value="85"
+                                    TickFrequency="1" IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                    ValueChanged="SldHitRateThreshold_ValueChanged"/>
+                            <TextBlock x:Name="TxtHitRateThresholdVal" Grid.Column="2" Text="85%" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                       FontWeight="SemiBold" Foreground="{DynamicResource WarningBrush}"/>
+                        </Grid>
+                    </Border>
 
-                    <Grid Margin="0,0,0,7">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="86"/>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="52"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Text="和弦微错峰" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"
-                                   ToolTip="同时按多个和弦音时按低到高依次错开的毫秒数（0=关闭，建议 3~8ms 可防游戏吞键并增加自然琶音感）"/>
-                        <Slider x:Name="SldChordSpread" Grid.Column="1" Minimum="0" Maximum="25" Value="0"
-                                TickFrequency="1" IsSnapToTickEnabled="True" VerticalAlignment="Center"
-                                ValueChanged="SldTimingTuning_ValueChanged"/>
-                        <TextBlock x:Name="TxtChordSpreadVal" Grid.Column="2" Text="关闭" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                    </Grid>
+                    <!-- Row 3: Only Game Focused -->
+                    <CheckBox x:Name="ChkOnlyGameFocused" Content="仅在目标游戏窗口位于前台时发送按键"
+                              IsChecked="False" Margin="0,2,0,14"
+                              Checked="Option_Changed" Unchecked="Option_Changed"/>
 
-                    <Grid Margin="0,0,0,7">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="86"/>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="52"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Text="拟人化抖动" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"
-                                   ToolTip="给音符起拍加入极轻微随机偏移（0=精准机械拍，建议 2~6ms 模拟真人弹奏）"/>
-                        <Slider x:Name="SldHumanize" Grid.Column="1" Minimum="0" Maximum="15" Value="0"
-                                TickFrequency="1" IsSnapToTickEnabled="True" VerticalAlignment="Center"
-                                ValueChanged="SldTimingTuning_ValueChanged"/>
-                        <TextBlock x:Name="TxtHumanizeVal" Grid.Column="2" Text="关闭" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                    </Grid>
-
-                    <Grid Margin="0,0,0,10">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="86"/>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="52"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Text="同键重按间隔" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"
-                                   ToolTip="同一按键连续触发前的最小松开间隔（默认 12ms，游戏漏音时可适当调大至 18~25ms）"/>
-                        <Slider x:Name="SldSameKeyGap" Grid.Column="1" Minimum="4" Maximum="40" Value="12"
-                                TickFrequency="1" IsSnapToTickEnabled="True" VerticalAlignment="Center"
-                                ValueChanged="SldTimingTuning_ValueChanged"/>
-                        <TextBlock x:Name="TxtSameKeyGapVal" Grid.Column="2" Text="12 ms" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                    </Grid>
-
-                    <Border Height="1" Background="{DynamicResource BorderBrushSubtle}" Margin="0,2,0,10"/>
-                    <Grid Margin="0,0,0,8">
+                    <!-- Row 4: Floating Bar Opacity -->
+                    <Grid Margin="0,0,0,14">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="86"/>
                             <ColumnDefinition Width="*"/>
@@ -160,8 +94,87 @@
                         <TextBlock x:Name="TxtFloatingOpacityVal" Grid.Column="2" Text="92%" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                     </Grid>
 
+                    <!-- Row 5: Collapsible Advanced Tuning Drawer -->
+                    <Button x:Name="BtnToggleAdvanced" Style="{StaticResource GhostButton}"
+                            HorizontalContentAlignment="Stretch" Padding="11,8" Margin="0,0,0,8"
+                            Click="BtnToggleAdvanced_Click">
+                        <Grid>
+                            <TextBlock Text="⚙ 高级演奏微调（超音域 / 打击乐 / 防吞键 / 拟人化）" FontSize="12" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="TxtAdvancedArrow" Text="▾" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        </Grid>
+                    </Button>
+
+                    <Border x:Name="PanelAdvancedPlayback" Background="{DynamicResource SurfaceAltBrush}"
+                            BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1"
+                            CornerRadius="8" Padding="12,10" Margin="0,0,0,10" Visibility="Collapsed">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="86"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="超音域处理" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                <ComboBox x:Name="CmbOutOfRange" Grid.Column="1" SelectionChanged="Option_Changed">
+                                    <ComboBoxItem Content="八度折返 (推荐)" Tag="0" IsSelected="True"/>
+                                    <ComboBoxItem Content="吸附边界" Tag="1"/>
+                                    <ComboBoxItem Content="忽略超音域" Tag="2"/>
+                                </ComboBox>
+                            </Grid>
+
+                            <CheckBox x:Name="ChkSkipDrums" Content="跳过打击乐 (MIDI Channel 10 鼓点)" IsChecked="True" Margin="0,0,0,7"
+                                      Checked="Option_Changed" Unchecked="Option_Changed"/>
+                            <CheckBox x:Name="ChkNearestSemitone" Content="21 键遇到半音时自动吸附到最近自然音" IsChecked="True" Margin="0,0,0,10"
+                                      Checked="Option_Changed" Unchecked="Option_Changed"/>
+
+                            <Border Height="1" Background="{DynamicResource BorderBrushSubtle}" Margin="0,0,0,10"/>
+
+                            <Grid Margin="0,0,0,7">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="86"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="52"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="和弦微错峰" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"
+                                           ToolTip="同时按多个和弦音时按低到高依次错开的毫秒数（0=关闭，建议 4~8ms 防游戏吞键）"/>
+                                <Slider x:Name="SldChordSpread" Grid.Column="1" Minimum="0" Maximum="25" Value="0"
+                                        TickFrequency="1" IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                        ValueChanged="SldTimingTuning_ValueChanged"/>
+                                <TextBlock x:Name="TxtChordSpreadVal" Grid.Column="2" Text="关闭" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                            </Grid>
+
+                            <Grid Margin="0,0,0,7">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="86"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="52"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="拟人化抖动" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"
+                                           ToolTip="给音符起拍加入极轻微随机偏移（0=精准机械拍，建议 3~6ms 模拟真人弹奏）"/>
+                                <Slider x:Name="SldHumanize" Grid.Column="1" Minimum="0" Maximum="15" Value="0"
+                                        TickFrequency="1" IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                        ValueChanged="SldTimingTuning_ValueChanged"/>
+                                <TextBlock x:Name="TxtHumanizeVal" Grid.Column="2" Text="关闭" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                            </Grid>
+
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="86"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="52"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="同键重按间隔" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"
+                                           ToolTip="同一按键连续触发前的最小松开间隔（默认 12ms，连击漏音时可调至 18~25ms）"/>
+                                <Slider x:Name="SldSameKeyGap" Grid.Column="1" Minimum="4" Maximum="40" Value="12"
+                                        TickFrequency="1" IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                        ValueChanged="SldTimingTuning_ValueChanged"/>
+                                <TextBlock x:Name="TxtSameKeyGapVal" Grid.Column="2" Text="12 ms" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
                     <TextBlock x:Name="TxtParamHint" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"
-                               TextWrapping="Wrap" Margin="0,4,0,0"/>
+                               TextWrapping="Wrap" Margin="2,2,2,0"/>
                 </StackPanel>
             </ScrollViewer>
         </Border>

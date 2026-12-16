@@ -668,14 +668,19 @@ public partial class MainWindow
     private void LstLibrary_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_isInitializing || _isBatchMode || LstLibrary.SelectedItems.Count > 1) return;
-        if (LstLibrary.SelectedItem is LibrarySongItem item && _engine.State == PlaybackState.Stopped)
+        if (LstLibrary.SelectedItem is LibrarySongItem item)
+        {
+            if (_currentSong != null &&
+                AppConfig.NormalizePath(_currentSong.FilePath).Equals(AppConfig.NormalizePath(item.FilePath), StringComparison.OrdinalIgnoreCase))
+                return;
             LoadSongByPath(item.FilePath);
+        }
     }
 
     private void LstLibrary_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
         if (LstLibrary.SelectedItem is LibrarySongItem item && LoadSongByPath(item.FilePath))
-            _engine.StartFromBeginning(_currentPreset, BuildPlaybackOptions(), skipCountdown: false);
+            StartActiveModeFromBeginning(skipCountdown: false);
     }
 
     private void LstLibrary_ContextMenuOpening(object sender, ContextMenuEventArgs e)
@@ -778,7 +783,7 @@ public partial class MainWindow
     private void MenuLibraryPlay_Click(object sender, RoutedEventArgs e)
     {
         if (LstLibrary.SelectedItem is LibrarySongItem item && LoadSongByPath(item.FilePath))
-            _engine.StartFromBeginning(_currentPreset, BuildPlaybackOptions(), skipCountdown: false);
+            StartActiveModeFromBeginning(skipCountdown: false);
     }
 
     private void MenuLibraryOpenFolder_Click(object sender, RoutedEventArgs e)
