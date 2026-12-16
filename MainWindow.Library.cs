@@ -682,7 +682,9 @@ public partial class MainWindow
         while (child != null)
         {
             if (child is T matched) return matched;
-            child = VisualTreeHelper.GetParent(child);
+            child = child is Visual or System.Windows.Media.Media3D.Visual3D
+                ? VisualTreeHelper.GetParent(child)
+                : LogicalTreeHelper.GetParent(child);
         }
         return null;
     }
