@@ -97,6 +97,8 @@ public sealed class WebDavConfig
     public int AutoSyncIntervalMinutes { get; set; } = 30; // 默认每 30 分钟检查一次（0=仅手动，-1=变动后立即）
     public bool AutoSyncOnStartup { get; set; } = false;
     public string LastSyncUtc { get; set; } = string.Empty;
+    public bool HasPendingUpload { get; set; } = false;
+    public Dictionary<string, string> RemovedFavoriteHashes { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     public bool IsConfigured =>
         !string.IsNullOrWhiteSpace(ServerUrl) &&
@@ -169,9 +171,58 @@ public sealed class AppConfig
     }
 
     public bool IsFavorite(string? path) => ContainsPath(FavoritePaths, path);
-    public bool AddFavorite(string path) => AddPath(FavoritePaths, path);
-    public bool RemoveFavorite(string path) => RemovePath(FavoritePaths, path) > 0;
+
+    public bool AddFavorite(string path)
+    {
+        bool added = AddPath(FavoritePaths, path);
+        if (added) ClearFavoriteTombstone(path);
+        return added;
+    }
+
+    public bool RemoveFavorite(string path)
+    {
+        bool removed = RemovePath(FavoritePaths, path) > 0;
+        if (removed) RecordFavoriteTombstone(path);
+        return removed;
+    }
+
     public bool ToggleFavorite(string path) => IsFavorite(path) ? !RemoveFavorite(path) : AddFavorite(path);
+
+    private void RecordFavoriteTombstone(string path)
+    {
+        try
+        {
+            string norm = NormalizePath(path);
+            if (string.IsNullOrEmpty(norm) || !File.Exists(norm)) return;
+            string sha = WebDavSyncService.ComputeSha256(norm);
+            WebDav.RemovedFavoriteHashes ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            WebDav.RemovedFavoriteHashes[sha] = DateTime.UtcNow.ToString("O");
+            // Keep tombstone table bounded to 500 most recent entries
+            if (WebDav.RemovedFavoriteHashes.Count > 500)
+            {
+                var oldest = WebDav.RemovedFavoriteHashes
+                    .OrderBy(kv => kv.Value, StringComparer.Ordinal)
+                    .Take(WebDav.RemovedFavoriteHashes.Count - 500)
+                    .Select(kv => kv.Key)
+                    .ToList();
+                foreach (var k in oldest) WebDav.RemovedFavoriteHashes.Remove(k);
+            }
+        }
+        catch { }
+    }
+
+    private void ClearFavoriteTombstone(string path)
+    {
+        try
+        {
+            if (WebDav.RemovedFavoriteHashes == null || WebDav.RemovedFavoriteHashes.Count == 0) return;
+            string norm = NormalizePath(path);
+            if (string.IsNullOrEmpty(norm) || !File.Exists(norm)) return;
+            string sha = WebDavSyncService.ComputeSha256(norm);
+            WebDav.RemovedFavoriteHashes.Remove(sha);
+        }
+        catch { }
+    }
     public void ExcludeFile(string path) => AddPath(ExcludedFiles, path);
     public void UnexcludeFile(string path) => RemovePath(ExcludedFiles, path);
 

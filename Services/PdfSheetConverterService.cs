@@ -155,17 +155,22 @@ public sealed class PdfSheetConverterService
             progress?.Report((84, "下载完成，正在免安装解压 Audiveris 便携运行环境（无需安装 Java）..."));
 
             // Administrative MSI extraction: 100% portable, zero registry writes, zero Program Files pollution
+            // Do not redirect stdout/stderr without draining, to avoid OS pipe buffer deadlocks.
             var psi = new ProcessStartInfo
             {
                 FileName = "msiexec.exe",
                 Arguments = $"/a \"{tempMsi}\" /qn TARGETDIR=\"{targetDir}\"",
                 UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true
+                CreateNoWindow = true
             };
             using var proc = Process.Start(psi) ?? throw new InvalidOperationException("无法启动 msiexec 解压引擎。");
-            await proc.WaitForExitAsync(ct);
+            using (ct.Register(() =>
+            {
+                try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch { }
+            }))
+            {
+                await proc.WaitForExitAsync(ct);
+            }
 
             string? exe = FindAudiverisExecutable();
             if (exe == null)

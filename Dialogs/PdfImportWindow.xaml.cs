@@ -43,6 +43,10 @@ public partial class PdfImportWindow : Window
         {
             try { _cts?.Cancel(); } catch { }
         };
+        Closed += (_, _) =>
+        {
+            try { _cts?.Dispose(); _cts = null; } catch { }
+        };
     }
 
     private void RefreshEngineStatus()

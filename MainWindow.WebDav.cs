@@ -47,6 +47,10 @@ public partial class MainWindow
         try
         {
             var res = await _webDavService.UploadFavoritesAsync(_config);
+            if (!res.Success)
+            {
+                _webDavDirty = true;
+            }
             if (!_isClosing)
             {
                 SetStatus(res.Success ? $"☁ 定时同步成功：{res.Message}" : res.Message,
@@ -71,8 +75,13 @@ public partial class MainWindow
 
         if (intervalMins > 0)
         {
-            // 定时检查模式（默认每 30 分钟）：仅标记有变动，不频繁弹窗/刷状态栏
+            // 定时检查模式（默认每 30 分钟）：标记有变动并持久化，关闭软件后下次启动自动补传
             _webDavDirty = true;
+            if (!_config.WebDav.HasPendingUpload)
+            {
+                _config.WebDav.HasPendingUpload = true;
+                ConfigStore.Save(_config);
+            }
             if (_webDavSyncTimer == null || !_webDavSyncTimer.IsEnabled)
                 UpdateWebDavSyncTimer();
             return;
@@ -151,11 +160,12 @@ public partial class MainWindow
             if (res.Success)
             {
                 RefreshLibrary();
-                if (_currentSong != null && _config.TryGetSongProfile(_currentSong.FilePath, out var syncedProf))
+                if (_currentSong != null && _config.TryGetSongProfile(_currentSong.FilePath, _currentPreset.Id, out var syncedProf))
                 {
                     _currentSpeed = syncedProf.Speed;
                     _transposeSemitones = syncedProf.TransposeSemitones;
                     _octaveShift = syncedProf.OctaveShift;
+                    ApplySavedTrackSelection(syncedProf.EnabledTrackIndices);
                     UpdateSongMetaText();
                     UpdateParamsSummary();
                     SyncFloatingBarSongInfo();

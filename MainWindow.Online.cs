@@ -73,8 +73,9 @@ public partial class MainWindow
 
         _onlineSearchCts?.Cancel();
         _onlineSearchCts?.Dispose();
-        _onlineSearchCts = new CancellationTokenSource();
-        var ct = _onlineSearchCts.Token;
+        var localCts = new CancellationTokenSource();
+        _onlineSearchCts = localCts;
+        var ct = localCts.Token;
 
         string query = TxtOnlineSearch.Text.Trim();
         BtnOnlineSearch.IsEnabled = false;
@@ -134,8 +135,11 @@ public partial class MainWindow
         }
         finally
         {
-            BtnOnlineSearch.IsEnabled = true;
-            BtnOnlineRefresh.IsEnabled = true;
+            if (ReferenceEquals(_onlineSearchCts, localCts))
+            {
+                BtnOnlineSearch.IsEnabled = true;
+                BtnOnlineRefresh.IsEnabled = true;
+            }
         }
     }
 

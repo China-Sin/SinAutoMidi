@@ -58,9 +58,9 @@ public partial class MainWindow
 
         TxtListFooterHint.Text = mode switch
         {
-            NavMode.Favorites => "提示：双击演奏；点击右上角「☁ 上传收藏」或开启自动上传即可跨设备同步",
+            NavMode.Favorites => "提示：单击选歌，右键可播放；点击右上角「☁ 上传收藏」或开启自动上传即可跨设备同步",
             NavMode.CustomPlaylist => "提示：在默认曲库右键曲目选择「添加到列表」即可往此列表添加歌曲",
-            _ => "提示：双击演奏；右键曲目可添加到自定义列表或删除本地文件"
+            _ => "提示：单击选歌；右键曲目可播放、添加到自定义列表或删除本地文件"
         };
 
         UpdateSidebarVisuals();
@@ -117,11 +117,19 @@ public partial class MainWindow
 
     private async void NavOnline_Click(object sender, RoutedEventArgs e)
     {
-        SwitchNav(NavMode.Online);
-        if (!_onlineLoadedOnce)
+        try
         {
-            _onlineLoadedOnce = true;
-            await PerformOnlineSearchAsync(forceRefresh: false);
+            SwitchNav(NavMode.Online);
+            if (!_onlineLoadedOnce)
+            {
+                _onlineLoadedOnce = true;
+                await PerformOnlineSearchAsync(forceRefresh: false);
+            }
+        }
+        catch (Exception ex)
+        {
+            App.WriteCrashLog("NavOnline_Click", ex);
+            SetStatus($"打开在线曲库失败：{ex.Message}", StatusLevel.Error);
         }
     }
 

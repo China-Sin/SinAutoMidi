@@ -149,17 +149,33 @@ public partial class MainWindow : Window
 
     private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
     {
-        WindowBoundsHelper.EnsureOnScreen(this);
-        if (_config.ShowFloatingBar)
+        try
         {
-            ShowFloatingBar();
-        }
-        UpdateFloatingToggleVisual();
+            WindowBoundsHelper.EnsureOnScreen(this);
+            if (_config.ShowFloatingBar)
+            {
+                ShowFloatingBar();
+            }
+            UpdateFloatingToggleVisual();
 
-        UpdateWebDavSyncTimer();
-        if (_config.WebDav.Enabled && _config.WebDav.AutoSyncOnStartup && _config.WebDav.IsConfigured)
+            UpdateWebDavSyncTimer();
+            if (_config.WebDav.Enabled && _config.WebDav.IsConfigured)
+            {
+                if (_config.WebDav.AutoSyncOnStartup)
+                {
+                    await RunWebDavSyncAsync(isSilentStartup: true);
+                }
+                else if (_config.WebDav.HasPendingUpload && _config.WebDav.AutoUploadFavorites)
+                {
+                    _webDavDirty = true;
+                    await RunPeriodicWebDavUploadIfDirtyAsync();
+                }
+            }
+        }
+        catch (Exception ex)
         {
-            await RunWebDavSyncAsync(isSilentStartup: true);
+            App.WriteCrashLog("MainWindow_Loaded", ex);
+            SetStatus($"启动初始化异常：{ex.Message}", StatusLevel.Warning);
         }
     }
 

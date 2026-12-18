@@ -1,3 +1,4 @@
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -19,12 +20,18 @@ public partial class App : Application
         // 使用 WPF 原生软件渲染，彻底杜绝 Win11 + NVIDIA 驱动/覆盖层导致的硬件合成白屏问题
         RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
 
-        // 任何未捕获异常先释放全部按键，避免游戏中卡键
-        AppDomain.CurrentDomain.UnhandledException += (_, _) => Win32Input.ReleaseAllKeys();
+        // 任何未捕获异常先释放全部按键并落盘崩溃日志，避免游戏中卡键
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+        {
+            Win32Input.ReleaseAllKeys();
+            if (args.ExceptionObject is Exception ex)
+                WriteCrashLog("AppDomain.UnhandledException", ex);
+        };
         DispatcherUnhandledException += (_, args) =>
         {
             Win32Input.ReleaseAllKeys();
-            MessageBox.Show($"发生未处理异常：{args.Exception.Message}", "SinAutoMidi", MessageBoxButton.OK, MessageBoxImage.Error);
+            WriteCrashLog("DispatcherUnhandledException", args.Exception);
+            MessageBox.Show($"发生未处理异常：{args.Exception.Message}\n\n详细堆栈已写入 Data\\crash.log。", "SinAutoMidi", MessageBoxButton.OK, MessageBoxImage.Error);
             args.Handled = true;
         };
 
@@ -80,6 +87,24 @@ public partial class App : Application
         Win32Input.ReleaseAllKeys();
         _singleInstance?.Dispose();
         base.OnExit(e);
+    }
+
+    internal static void WriteCrashLog(string source, Exception ex)
+    {
+        try
+        {
+            Directory.CreateDirectory(ConfigStore.DataDirectory);
+            string logPath = Path.Combine(ConfigStore.DataDirectory, "crash.log");
+            string entry = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] [{source}] {ex}\r\n{new string('-', 60)}\r\n";
+            // Cap log file size to ~512 KB
+            if (File.Exists(logPath) && new FileInfo(logPath).Length > 512 * 1024)
+            {
+                string prev = File.ReadAllText(logPath);
+                File.WriteAllText(logPath, prev.Length > 200_000 ? prev[^200_000..] : prev);
+            }
+            File.AppendAllText(logPath, entry);
+        }
+        catch { }
     }
 
     private static void RegisterTextEditingShortcutFix()

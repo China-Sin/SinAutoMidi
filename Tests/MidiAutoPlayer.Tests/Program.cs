@@ -680,6 +680,62 @@ try
     // 11. Property-Based Tests & 10,000-song scale benchmark
     MidiAutoPlayer.Tests.PropertyTests.RunAll(Assert);
 
+    // 12. WebDAV Sync Regression Tests (v1.8.1: community sheet extensions, preset profiles + tracks, tombstones)
+    {
+        Assert(WebDavSyncService.ResolveSyncedFileName("晴天.skysheet", "abcdef1234567890") == "晴天.skysheet",
+            "WebDAV ResolveSyncedFileName preserves .skysheet");
+        Assert(WebDavSyncService.ResolveSyncedFileName("花海.genshinsheet", "abcdef1234567890") == "花海.genshinsheet",
+            "WebDAV ResolveSyncedFileName preserves .genshinsheet");
+        Assert(WebDavSyncService.ResolveSyncedFileName("sky_song.json", "abcdef1234567890") == "sky_song.json",
+            "WebDAV ResolveSyncedFileName preserves .json");
+        Assert(WebDavSyncService.ResolveSyncedFileName("canon", "abcdef1234567890") == "canon.mid",
+            "WebDAV ResolveSyncedFileName appends .mid when extension missing");
+
+        string syncTestFile = Path.Combine(tempRoot, "webdav_test_song.mid");
+        File.WriteAllBytes(syncTestFile, BuildMultiFeatureMidi());
+        string sha = WebDavSyncService.ComputeSha256(syncTestFile);
+
+        var cfgA = new AppConfig();
+        cfgA.AddFavorite(syncTestFile);
+        cfgA.SetSongProfile(syncTestFile, "genshin_21", 1.15, 2, -1, [0, 2]);
+        cfgA.SetSongProfile(syncTestFile, "naraka_36", 0.95, -3, 1, [1]);
+
+        var manifest = new WebDavSyncManifest { Version = 3, UpdatedUtc = DateTime.UtcNow.ToString("O") };
+        var pathToHash = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [AppConfig.NormalizePath(syncTestFile)] = sha };
+        WebDavSyncService.ExportProfilesToManifest(cfgA, pathToHash, manifest);
+
+        Assert(manifest.SongPresetProfiles.ContainsKey($"{sha}|genshin_21") && manifest.SongPresetProfiles.ContainsKey($"{sha}|naraka_36"),
+            "WebDAV ExportProfilesToManifest exports SongPresetProfiles");
+
+        var cfgB = new AppConfig();
+        var hashToPath = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [sha] = AppConfig.NormalizePath(syncTestFile) };
+        WebDavSyncService.MergeRemoteManifestIntoConfig(cfgB, manifest, hashToPath);
+
+        Assert(cfgB.TryGetSongProfile(syncTestFile, "genshin_21", out var profB21)
+               && Math.Abs(profB21.Speed - 1.15) < 0.001
+               && profB21.TransposeSemitones == 2
+               && profB21.OctaveShift == -1
+               && profB21.EnabledTrackIndices != null && profB21.EnabledTrackIndices.SequenceEqual([0, 2]),
+            "WebDAV MergeRemoteManifestIntoConfig restores SongPresetProfiles & EnabledTrackIndices");
+
+        // Tombstone propagation: unfavoriting on device A removes from device B on merge
+        cfgB.AddFavorite(syncTestFile);
+        cfgA.RemoveFavorite(syncTestFile);
+        Assert(cfgA.WebDav.RemovedFavoriteHashes.ContainsKey(sha),
+            "AppConfig RemoveFavorite records SHA-256 tombstone");
+
+        var manifest2 = new WebDavSyncManifest { Version = 3, UpdatedUtc = DateTime.UtcNow.ToString("O") };
+        WebDavSyncService.ExportProfilesToManifest(cfgA, pathToHash, manifest2);
+        WebDavSyncService.MergeRemoteManifestIntoConfig(cfgB, manifest2, hashToPath);
+        Assert(!cfgB.IsFavorite(syncTestFile),
+            "WebDAV tombstone removes unfavorited song on peer device");
+
+        // Re-favoriting clears tombstone
+        cfgA.AddFavorite(syncTestFile);
+        Assert(!cfgA.WebDav.RemovedFavoriteHashes.ContainsKey(sha),
+            "AppConfig AddFavorite clears existing tombstone");
+    }
+
     serverCts.Cancel();
     listener.Stop();
     await serverTask;

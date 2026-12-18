@@ -55,9 +55,15 @@
             </DataGrid>
         </Border>
 
-        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
-            <Button Content="取消" Style="{StaticResource GhostButton}" Margin="0,0,8,0" Click="BtnCancel_Click"/>
-            <Button Content="保存为自定义方案" Style="{StaticResource PrimaryButton}" Click="BtnSave_Click"/>
-        </StackPanel>
+        <Grid Grid.Row="3" Margin="0,12,0,0">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                <Button Content="导入 JSON" Style="{StaticResource GhostButton}" Margin="0,0,8,0" Click="BtnImportJson_Click" ToolTip="从 JSON 文件导入自定义键位方案"/>
+                <Button Content="导出 JSON" Style="{StaticResource GhostButton}" Click="BtnExportJson_Click" ToolTip="将当前编辑的键位方案导出为 JSON 备份或分享"/>
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Content="取消" Style="{StaticResource GhostButton}" Margin="0,0,8,0" Click="BtnCancel_Click"/>
+                <Button Content="保存为自定义方案" Style="{StaticResource PrimaryButton}" Click="BtnSave_Click"/>
+            </StackPanel>
+        </Grid>
     </Grid>
 </Window>

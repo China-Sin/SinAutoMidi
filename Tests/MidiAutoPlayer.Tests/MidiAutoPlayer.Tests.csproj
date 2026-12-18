@@ -27,6 +27,7 @@
     <Compile Include="..\..\Services\OnlineLibraryService.Sources.cs" Link="Services\OnlineLibraryService.Sources.cs" />
     <Compile Include="..\..\Services\PdfSheetConverterService.cs" Link="Services\PdfSheetConverterService.cs" />
     <Compile Include="..\..\Services\AppConfig.cs" Link="Services\AppConfig.cs" />
+    <Compile Include="..\..\Services\WebDavSyncService.cs" Link="Services\WebDavSyncService.cs" />
     <Compile Include="..\..\Services\Win32Clipboard.cs" Link="Services\Win32Clipboard.cs" />
   </ItemGroup>
 

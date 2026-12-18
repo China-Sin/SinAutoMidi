@@ -377,30 +377,38 @@ public partial class MainWindow
 
     private async void TogglePlayPause()
     {
-        if (_currentSong == null)
+        try
         {
-            if (_navMode == NavMode.Online && _onlineResults.Count > 0)
+            if (_currentSong == null)
             {
-                var firstOnline = LstOnline.SelectedItem as OnlineTrackItem ?? _onlineResults[0];
-                if (!await DownloadAndLoadOnlineTrackAsync(firstOnline, null)) return;
+                if (_navMode == NavMode.Online && _onlineResults.Count > 0)
+                {
+                    var firstOnline = LstOnline.SelectedItem as OnlineTrackItem ?? _onlineResults[0];
+                    if (!await DownloadAndLoadOnlineTrackAsync(firstOnline, null)) return;
+                }
+                else if (_filteredLibrary.Count > 0)
+                {
+                    if (!LoadSongByPath(_filteredLibrary[0].FilePath)) return;
+                }
+                else if (_allLibrarySongs.Count > 0)
+                {
+                    if (!LoadSongByPath(_allLibrarySongs[0].FilePath)) return;
+                }
+                else
+                {
+                    SetStatus("请先在「添加曲谱」导入或从「在线曲库」下载 .mid 曲谱。", StatusLevel.Warning);
+                    return;
+                }
             }
-            else if (_filteredLibrary.Count > 0)
-            {
-                if (!LoadSongByPath(_filteredLibrary[0].FilePath)) return;
-            }
-            else if (_allLibrarySongs.Count > 0)
-            {
-                if (!LoadSongByPath(_allLibrarySongs[0].FilePath)) return;
-            }
-            else
-            {
-                SetStatus("请先在「添加曲谱」导入或从「在线曲库」下载 .mid 曲谱。", StatusLevel.Warning);
-                return;
-            }
-        }
 
-        _previewEngine.Stop();
-        _engine.PlayOrPause(_currentPreset, BuildPlaybackOptions());
+            _previewEngine.Stop();
+            _engine.PlayOrPause(_currentPreset, BuildPlaybackOptions());
+        }
+        catch (Exception ex)
+        {
+            App.WriteCrashLog("TogglePlayPause", ex);
+            SetStatus($"播放异常：{ex.Message}", StatusLevel.Error);
+        }
     }
 
     private void EmergencyStop()
@@ -425,8 +433,17 @@ public partial class MainWindow
         }
     }
 
-    private async void PlayPrevSong() => await StepActiveListAsync(-1, autoStart: false);
-    private async void PlayNextSong() => await StepActiveListAsync(+1, autoStart: false);
+    private async void PlayPrevSong()
+    {
+        try { await StepActiveListAsync(-1, autoStart: false); }
+        catch (Exception ex) { SetStatus($"切换上一曲失败：{ex.Message}", StatusLevel.Error); }
+    }
+
+    private async void PlayNextSong()
+    {
+        try { await StepActiveListAsync(+1, autoStart: false); }
+        catch (Exception ex) { SetStatus($"切换下一曲失败：{ex.Message}", StatusLevel.Error); }
+    }
 
     private async Task StepActiveListAsync(int delta, bool autoStart)
     {
@@ -525,19 +542,26 @@ public partial class MainWindow
     private async void HandleSongCompleted()
     {
         if (_isClosing || _currentSong == null) return;
-
-        switch (_config.RepeatMode)
+        try
         {
-            case RepeatPlayMode.SingleOnce:
-                SetStatus($"演奏完成：{_currentSong.Title}", StatusLevel.Success);
-                break;
-            case RepeatPlayMode.SingleLoop:
-                _engine.StartFromBeginning(_currentPreset, BuildPlaybackOptions(), skipCountdown: true);
-                break;
-            case RepeatPlayMode.ListLoop:
-            case RepeatPlayMode.Shuffle:
-                await StepActiveListAsync(+1, autoStart: true);
-                break;
+            switch (_config.RepeatMode)
+            {
+                case RepeatPlayMode.SingleOnce:
+                    SetStatus($"演奏完成：{_currentSong.Title}", StatusLevel.Success);
+                    break;
+                case RepeatPlayMode.SingleLoop:
+                    _engine.StartFromBeginning(_currentPreset, BuildPlaybackOptions(), skipCountdown: true);
+                    break;
+                case RepeatPlayMode.ListLoop:
+                case RepeatPlayMode.Shuffle:
+                    await StepActiveListAsync(+1, autoStart: true);
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            App.WriteCrashLog("HandleSongCompleted", ex);
+            SetStatus($"自动切歌失败：{ex.Message}", StatusLevel.Error);
         }
     }
 
@@ -909,7 +933,7 @@ public partial class MainWindow
 
     private void BtnEditPreset_Click(object sender, RoutedEventArgs e)
     {
-        var dlg = new KeyMapEditorWindow(_currentPreset) { Owner = this };
+        var dlg = new KeyMapEditorWindow(_currentPreset, _config.IsDarkTheme) { Owner = this };
         if (dlg.ShowDialog() == true && dlg.ResultPreset != null)
         {
             var p = dlg.ResultPreset;

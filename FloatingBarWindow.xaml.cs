@@ -218,12 +218,14 @@ public partial class FloatingBarWindow : Window
         WindowBoundsHelper.EnsureOnScreen(this);
     }
 
-    private static bool IsInsideButton(DependencyObject obj)
+    private static bool IsInsideButton(DependencyObject? obj)
     {
         while (obj != null)
         {
             if (obj is System.Windows.Controls.Button) return true;
-            obj = VisualTreeHelper.GetParent(obj);
+            obj = obj is Visual or System.Windows.Media.Media3D.Visual3D
+                ? VisualTreeHelper.GetParent(obj)
+                : LogicalTreeHelper.GetParent(obj);
         }
         return false;
     }

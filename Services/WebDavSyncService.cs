@@ -5,6 +5,7 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using MidiAutoPlayer.Core;
 
 namespace MidiAutoPlayer.Services;
 
@@ -29,11 +30,13 @@ public sealed class WebDavPlaylistEntry
 
 public sealed class WebDavSyncManifest
 {
-    public int Version { get; set; } = 2;
+    public int Version { get; set; } = 3;
     public string UpdatedUtc { get; set; } = string.Empty;
     public List<WebDavFavoriteEntry> Favorites { get; set; } = new();
     public List<WebDavPlaylistEntry> Playlists { get; set; } = new();
     public Dictionary<string, SongPlaybackProfile> SongProfiles { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, SongPlaybackProfile> SongPresetProfiles { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, string> RemovedFavoriteHashes { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
 public sealed class WebDavSyncResult
@@ -130,7 +133,7 @@ public sealed class WebDavSyncService : IDisposable
 
             var manifest = new WebDavSyncManifest
             {
-                Version = 1,
+                Version = 3,
                 UpdatedUtc = DateTime.UtcNow.ToString("O")
             };
 
@@ -151,12 +154,15 @@ public sealed class WebDavSyncService : IDisposable
                     if (!await RemoteFileExistsAsync(fileUrl, auth, ct))
                     {
                         byte[] bytes = await File.ReadAllBytesAsync(localPath, ct);
-                        await PutBytesAsync(fileUrl, bytes, "audio/midi", auth, ct);
+                        string contentType = CommunitySheetParser.IsCommunitySheetExtension(localPath)
+                            ? "application/json"
+                            : "audio/midi";
+                        await PutBytesAsync(fileUrl, bytes, contentType, auth, ct);
                         uploadedFiles++;
                     }
                 }
 
-                config.TryGetSongProfile(localPath, out var prof);
+                config.TryGetSongProfile(localPath, config.SelectedPresetId, out var prof);
                 string customName = config.GetCustomSongName(localPath);
                 return new WebDavFavoriteEntry
                 {
@@ -193,32 +199,14 @@ public sealed class WebDavSyncService : IDisposable
                 manifest.Playlists.Add(plEntry);
             }
 
-            // Also include all per-song playback profiles (speed / transpose / octave) keyed by SHA-256
-            if (config.SongProfiles != null)
-            {
-                foreach (var kv in config.SongProfiles)
-                {
-                    if (string.IsNullOrWhiteSpace(kv.Key) || !File.Exists(kv.Key) || kv.Value == null) continue;
-                    try
-                    {
-                        string norm = AppConfig.NormalizePath(kv.Key);
-                        if (!pathToHash.TryGetValue(norm, out var sha))
-                            sha = ComputeSha256(norm);
-                        manifest.SongProfiles[sha] = new SongPlaybackProfile
-                        {
-                            Speed = kv.Value.Speed,
-                            TransposeSemitones = kv.Value.TransposeSemitones,
-                            OctaveShift = kv.Value.OctaveShift
-                        };
-                    }
-                    catch { }
-                }
-            }
+            // Export legacy SongProfiles, preset-scoped SongPresetProfiles (including track selection), and tombstones
+            ExportProfilesToManifest(config, pathToHash, manifest);
 
             string manifestJson = JsonSerializer.Serialize(manifest, JsonOpts);
             await PutBytesAsync(CombineUri(folderUri, "favorites.json"), Encoding.UTF8.GetBytes(manifestJson), "application/json", auth, ct);
 
             cfg.LastSyncUtc = DateTime.UtcNow.ToString("O");
+            cfg.HasPendingUpload = false;
             ConfigStore.Save(config);
 
             return new WebDavSyncResult
@@ -279,6 +267,9 @@ public sealed class WebDavSyncService : IDisposable
                 foreach (var entry in remoteManifest.Favorites)
                 {
                     if (string.IsNullOrWhiteSpace(entry.Sha256)) continue;
+                    if (IsTombstonedAfter(config.WebDav.RemovedFavoriteHashes, entry.Sha256, entry.UpdatedUtc))
+                        continue;
+
                     string? localPath = null;
                     if (!hashToLocalPath.TryGetValue(entry.Sha256, out localPath) || !File.Exists(localPath))
                     {
@@ -314,39 +305,8 @@ public sealed class WebDavSyncService : IDisposable
                     }
                 }
 
-                // Merge remote per-song playback profiles by SHA-256
-                if (remoteManifest.SongProfiles != null)
-                {
-                    foreach (var kv in remoteManifest.SongProfiles)
-                    {
-                        if (kv.Value == null) continue;
-                        if (hashToLocalPath.TryGetValue(kv.Key, out var lp) && File.Exists(lp) && !config.TryGetSongProfile(lp, out _))
-                        {
-                            double spd = kv.Value.Speed > 0 ? kv.Value.Speed : 1.0;
-                            config.SetSongProfile(lp, spd, kv.Value.TransposeSemitones, kv.Value.OctaveShift);
-                        }
-                    }
-                }
-
-                // Merge remote custom playlists
-                foreach (var rpl in remoteManifest.Playlists)
-                {
-                    if (string.IsNullOrWhiteSpace(rpl.Name)) continue;
-                    var localPl = config.Playlists.FirstOrDefault(p => p.Id == rpl.Id)
-                        ?? config.Playlists.FirstOrDefault(p => p.Name.Equals(rpl.Name, StringComparison.OrdinalIgnoreCase));
-                    if (localPl == null)
-                    {
-                        localPl = new PlaylistModel { Id = string.IsNullOrWhiteSpace(rpl.Id) ? Guid.NewGuid().ToString("N") : rpl.Id, Name = rpl.Name };
-                        config.Playlists.Add(localPl);
-                    }
-                    foreach (var sha in rpl.SongSha256List)
-                    {
-                        if (hashToLocalPath.TryGetValue(sha, out var lp) && File.Exists(lp))
-                        {
-                            config.AddSongToPlaylist(localPl.Id, lp);
-                        }
-                    }
-                }
+                // Merge remote tombstones, profiles (legacy + preset-scoped + track selection), and custom playlists
+                MergeRemoteManifestIntoConfig(config, remoteManifest, hashToLocalPath);
             }
         }
         catch (Exception ex)
@@ -372,11 +332,195 @@ public sealed class WebDavSyncService : IDisposable
         };
     }
 
+    public static string ResolveSyncedFileName(string? originalFileName, string sha256)
+    {
+        string prefix = sha256.Length >= 8 ? sha256[..8] : sha256;
+        string safe = SanitizeFileName(string.IsNullOrWhiteSpace(originalFileName) ? $"song_{prefix}.mid" : originalFileName);
+        if (!safe.EndsWith(".mid", StringComparison.OrdinalIgnoreCase) &&
+            !safe.EndsWith(".midi", StringComparison.OrdinalIgnoreCase) &&
+            !CommunitySheetParser.IsCommunitySheetExtension(safe))
+        {
+            safe += ".mid";
+        }
+        return safe;
+    }
+
+    public static void ExportProfilesToManifest(
+        AppConfig config,
+        IDictionary<string, string> pathToHash,
+        WebDavSyncManifest manifest)
+    {
+        string GetOrComputeHash(string filePath)
+        {
+            string norm = AppConfig.NormalizePath(filePath);
+            if (!pathToHash.TryGetValue(norm, out var sha))
+            {
+                sha = ComputeSha256(norm);
+                pathToHash[norm] = sha;
+            }
+            return sha;
+        }
+
+        if (config.SongProfiles != null)
+        {
+            foreach (var kv in config.SongProfiles)
+            {
+                if (string.IsNullOrWhiteSpace(kv.Key) || !File.Exists(kv.Key) || kv.Value == null) continue;
+                try
+                {
+                    string sha = GetOrComputeHash(kv.Key);
+                    manifest.SongProfiles[sha] = new SongPlaybackProfile
+                    {
+                        Speed = kv.Value.Speed,
+                        TransposeSemitones = kv.Value.TransposeSemitones,
+                        OctaveShift = kv.Value.OctaveShift,
+                        EnabledTrackIndices = kv.Value.EnabledTrackIndices != null ? new List<int>(kv.Value.EnabledTrackIndices) : null
+                    };
+                }
+                catch { }
+            }
+        }
+
+        if (config.SongPresetProfiles != null)
+        {
+            foreach (var kv in config.SongPresetProfiles)
+            {
+                if (string.IsNullOrWhiteSpace(kv.Key) || kv.Value == null) continue;
+                int sep = kv.Key.LastIndexOf('|');
+                if (sep <= 0 || sep >= kv.Key.Length - 1) continue;
+                string filePath = kv.Key[..sep];
+                string presetId = kv.Key[(sep + 1)..];
+                if (!File.Exists(filePath)) continue;
+                try
+                {
+                    string sha = GetOrComputeHash(filePath);
+                    manifest.SongPresetProfiles[$"{sha}|{presetId}"] = new SongPlaybackProfile
+                    {
+                        Speed = kv.Value.Speed,
+                        TransposeSemitones = kv.Value.TransposeSemitones,
+                        OctaveShift = kv.Value.OctaveShift,
+                        EnabledTrackIndices = kv.Value.EnabledTrackIndices != null ? new List<int>(kv.Value.EnabledTrackIndices) : null
+                    };
+                }
+                catch { }
+            }
+        }
+
+        if (config.WebDav.RemovedFavoriteHashes != null)
+        {
+            foreach (var kv in config.WebDav.RemovedFavoriteHashes)
+            {
+                if (!string.IsNullOrWhiteSpace(kv.Key) && !string.IsNullOrWhiteSpace(kv.Value))
+                    manifest.RemovedFavoriteHashes[kv.Key] = kv.Value;
+            }
+        }
+    }
+
+    public static void MergeRemoteManifestIntoConfig(
+        AppConfig config,
+        WebDavSyncManifest remoteManifest,
+        IReadOnlyDictionary<string, string> hashToLocalPath)
+    {
+        // 1. Merge remote favorite tombstones and remove locally-favorited items deleted on another device
+        if (remoteManifest.RemovedFavoriteHashes != null && remoteManifest.RemovedFavoriteHashes.Count > 0)
+        {
+            config.WebDav.RemovedFavoriteHashes ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var kv in remoteManifest.RemovedFavoriteHashes)
+            {
+                if (string.IsNullOrWhiteSpace(kv.Key) || string.IsNullOrWhiteSpace(kv.Value)) continue;
+                if (!config.WebDav.RemovedFavoriteHashes.TryGetValue(kv.Key, out var existingUtc) ||
+                    CompareUtcIso(kv.Value, existingUtc) > 0)
+                {
+                    config.WebDav.RemovedFavoriteHashes[kv.Key] = kv.Value;
+                }
+
+                // If remote removed this favorite and it's not actively re-favorited with a newer timestamp, remove locally
+                var activeRemote = remoteManifest.Favorites.FirstOrDefault(f => f.Sha256.Equals(kv.Key, StringComparison.OrdinalIgnoreCase));
+                bool activeNewer = activeRemote != null && CompareUtcIso(activeRemote.UpdatedUtc, kv.Value) > 0;
+                if (!activeNewer && hashToLocalPath.TryGetValue(kv.Key, out var localFavPath))
+                {
+                    config.FavoritePaths.RemoveAll(p => AppConfig.NormalizePath(p).Equals(AppConfig.NormalizePath(localFavPath), StringComparison.OrdinalIgnoreCase));
+                }
+            }
+        }
+
+        // 2. Merge legacy per-song playback profiles by SHA-256
+        if (remoteManifest.SongProfiles != null)
+        {
+            foreach (var kv in remoteManifest.SongProfiles)
+            {
+                if (kv.Value == null) continue;
+                if (hashToLocalPath.TryGetValue(kv.Key, out var lp) && File.Exists(lp) && !config.TryGetSongProfile(lp, out _))
+                {
+                    double spd = kv.Value.Speed > 0 ? kv.Value.Speed : 1.0;
+                    config.SetSongProfile(lp, null, spd, kv.Value.TransposeSemitones, kv.Value.OctaveShift, kv.Value.EnabledTrackIndices);
+                }
+            }
+        }
+
+        // 3. Merge preset-scoped playback profiles ("{sha256}|{presetId}") including EnabledTrackIndices
+        if (remoteManifest.SongPresetProfiles != null)
+        {
+            foreach (var kv in remoteManifest.SongPresetProfiles)
+            {
+                if (string.IsNullOrWhiteSpace(kv.Key) || kv.Value == null) continue;
+                int sep = kv.Key.LastIndexOf('|');
+                if (sep <= 0 || sep >= kv.Key.Length - 1) continue;
+                string sha = kv.Key[..sep];
+                string presetId = kv.Key[(sep + 1)..];
+                if (!hashToLocalPath.TryGetValue(sha, out var lp) || !File.Exists(lp)) continue;
+
+                string localScopedKey = AppConfig.MakeSongPresetKey(lp, presetId);
+                bool hasLocalScoped = config.SongPresetProfiles != null && config.SongPresetProfiles.ContainsKey(localScopedKey);
+                if (!hasLocalScoped)
+                {
+                    double spd = kv.Value.Speed > 0 ? kv.Value.Speed : 1.0;
+                    config.SetSongProfile(lp, presetId, spd, kv.Value.TransposeSemitones, kv.Value.OctaveShift, kv.Value.EnabledTrackIndices);
+                }
+            }
+        }
+
+        // 4. Merge remote custom playlists
+        foreach (var rpl in remoteManifest.Playlists)
+        {
+            if (string.IsNullOrWhiteSpace(rpl.Name)) continue;
+            var localPl = config.Playlists.FirstOrDefault(p => p.Id == rpl.Id)
+                ?? config.Playlists.FirstOrDefault(p => p.Name.Equals(rpl.Name, StringComparison.OrdinalIgnoreCase));
+            if (localPl == null)
+            {
+                localPl = new PlaylistModel { Id = string.IsNullOrWhiteSpace(rpl.Id) ? Guid.NewGuid().ToString("N") : rpl.Id, Name = rpl.Name };
+                config.Playlists.Add(localPl);
+            }
+            foreach (var sha in rpl.SongSha256List)
+            {
+                if (hashToLocalPath.TryGetValue(sha, out var lp) && File.Exists(lp))
+                {
+                    config.AddSongToPlaylist(localPl.Id, lp);
+                }
+            }
+        }
+    }
+
+    private static bool IsTombstonedAfter(Dictionary<string, string>? tombstones, string sha256, string entryUpdatedUtc)
+    {
+        if (tombstones == null || string.IsNullOrWhiteSpace(sha256)) return false;
+        if (!tombstones.TryGetValue(sha256, out var removedUtc) || string.IsNullOrWhiteSpace(removedUtc)) return false;
+        return CompareUtcIso(removedUtc, entryUpdatedUtc) >= 0;
+    }
+
+    private static int CompareUtcIso(string? a, string? b)
+    {
+        bool okA = DateTimeOffset.TryParse(a, out var dtA);
+        bool okB = DateTimeOffset.TryParse(b, out var dtB);
+        if (okA && okB) return dtA.CompareTo(dtB);
+        if (okA) return 1;
+        if (okB) return -1;
+        return 0;
+    }
+
     private static string SaveSyncedMidiFile(string originalFileName, string sha256, byte[] data)
     {
-        string safe = SanitizeFileName(string.IsNullOrWhiteSpace(originalFileName) ? $"song_{sha256[..8]}.mid" : originalFileName);
-        if (!safe.EndsWith(".mid", StringComparison.OrdinalIgnoreCase) && !safe.EndsWith(".midi", StringComparison.OrdinalIgnoreCase))
-            safe += ".mid";
+        string safe = ResolveSyncedFileName(originalFileName, sha256);
 
         string target = Path.Combine(ConfigStore.WebDavSyncedDirectory, safe);
         if (File.Exists(target))
