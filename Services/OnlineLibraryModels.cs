@@ -35,11 +35,12 @@ public sealed class CustomOnlineSource
 
 public sealed class OnlineLibraryConfig
 {
-    public const int LatestCuratedReposVersion = 5;
+    public const int LatestCuratedReposVersion = 6;
 
     public static readonly string[] DefaultCuratedGitHubRepos =
     [
-        // 华语流行 / 原神 / 动漫 / 钢琴精选（含大量中文流行、周杰伦、仙剑、YOASOBI、吉卜力、Animenz、Theishter）
+        // 华语流行 / 原神 / 动漫 / 钢琴精选（含大量中文流行、周杰伦、五月天、林俊杰、仙剑、YOASOBI、吉卜力）
+        "andy-yangz/midi_lyric_corpus",
         "cymheart/tauMidi",
         "luern0313/WindSong-Lyre-Genshin-Impact",
         "GarthTB/Piano-MIDI",

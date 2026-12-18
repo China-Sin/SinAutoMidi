@@ -24,6 +24,7 @@ public partial class MainWindow
         {
             new() { Id = "all", DisplayName = "全网免费源聚合（推荐 · 全曲完整版）" },
             new() { Id = "chimomo", DisplayName = "Chimomo 云端曲库（华语流行/原神/逆水寒）" },
+            new() { Id = "sky1984", DisplayName = "社区琴谱库（华语/动漫/游戏 · 1.6万+）" },
             new() { Id = "lyre", DisplayName = "Lyre 玩家共享库（原神/华语/ACG · 5000+）" },
             new() { Id = "pop909", DisplayName = "华语流行精选（POP909 · 909首钢琴）" },
             new() { Id = "github", DisplayName = $"GitHub 精选仓库（华语/东方/游戏 · {_config.Online.GitHubRepos.Count}库）" },

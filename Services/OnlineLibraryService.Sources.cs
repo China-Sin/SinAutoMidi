@@ -136,50 +136,58 @@ public sealed partial class OnlineLibraryService
         if (forceRefresh || _chimomoCache == null || _chimomoCache.Tracks.Count == 0 ||
             DateTime.UtcNow - _chimomoCache.CachedAtUtc > TimeSpan.FromHours(24))
         {
-            var allTracks = new List<CachedChimomoTrack>();
-            var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-            // Fetch page 1 first to learn exact pageCount, then fetch remaining pages in parallel!
-            int totalPages = 1;
-            string firstJson = await GetStringWithRetryAsync("https://autoplay.chimomo.cn/api/v1/song/list?pageNo=1&pageSize=100", ct);
-            using (var doc = JsonDocument.Parse(firstJson))
+            try
             {
-                if (doc.RootElement.TryGetProperty("data", out var dataObj) && dataObj.ValueKind == JsonValueKind.Object)
+                var allTracks = new List<CachedChimomoTrack>();
+                var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+                // Fetch page 1 first to learn exact pageCount, then fetch remaining pages in parallel!
+                int totalPages = 1;
+                string firstJson = await GetStringWithRetryAsync("https://autoplay.chimomo.cn/api/v1/song/list?pageNo=1&pageSize=100", ct);
+                using (var doc = JsonDocument.Parse(firstJson))
                 {
-                    if (dataObj.TryGetProperty("pageCount", out var pcEl) && pcEl.TryGetInt32(out int pc) && pc > 1)
-                        totalPages = Math.Min(pc, 25);
-                    AppendChimomoTracks(dataObj, allTracks, seenIds);
+                    if (doc.RootElement.TryGetProperty("data", out var dataObj) && dataObj.ValueKind == JsonValueKind.Object)
+                    {
+                        if (dataObj.TryGetProperty("pageCount", out var pcEl) && pcEl.TryGetInt32(out int pc) && pc > 1)
+                            totalPages = Math.Min(pc, 40);
+                        AppendChimomoTracks(dataObj, allTracks, seenIds);
+                    }
+                }
+
+                if (totalPages > 1)
+                {
+                    var listLock = new object();
+                    using var sem = new SemaphoreSlim(4);
+                    var pageTasks = Enumerable.Range(2, totalPages - 1).Select(async pg =>
+                    {
+                        await sem.WaitAsync(ct);
+                        try
+                        {
+                            string pgJson = await GetStringWithRetryAsync($"https://autoplay.chimomo.cn/api/v1/song/list?pageNo={pg}&pageSize=100", ct);
+                            using var pgDoc = JsonDocument.Parse(pgJson);
+                            if (pgDoc.RootElement.TryGetProperty("data", out var d) && d.ValueKind == JsonValueKind.Object)
+                            {
+                                lock (listLock) AppendChimomoTracks(d, allTracks, seenIds);
+                            }
+                        }
+                        catch { }
+                        finally { sem.Release(); }
+                    }).ToList();
+                    await Task.WhenAll(pageTasks);
+                }
+
+                if (allTracks.Count > 0)
+                {
+                    _chimomoCache = new CachedChimomo { CachedAtUtc = DateTime.UtcNow, Tracks = allTracks };
+                    SaveChimomoCache();
                 }
             }
-
-            if (totalPages > 1)
+            catch when (_chimomoCache != null && _chimomoCache.Tracks.Count > 0)
             {
-                var listLock = new object();
-                using var sem = new SemaphoreSlim(4);
-                var pageTasks = Enumerable.Range(2, totalPages - 1).Select(async pg =>
-                {
-                    await sem.WaitAsync(ct);
-                    try
-                    {
-                        string pgJson = await GetStringWithRetryAsync($"https://autoplay.chimomo.cn/api/v1/song/list?pageNo={pg}&pageSize=100", ct);
-                        using var pgDoc = JsonDocument.Parse(pgJson);
-                        if (pgDoc.RootElement.TryGetProperty("data", out var d) && d.ValueKind == JsonValueKind.Object)
-                        {
-                            lock (listLock) AppendChimomoTracks(d, allTracks, seenIds);
-                        }
-                    }
-                    catch { }
-                    finally { sem.Release(); }
-                }).ToList();
-                await Task.WhenAll(pageTasks);
+                // Graceful fallback to existing local cache when Chimomo times out
             }
 
-            if (allTracks.Count > 0)
-            {
-                _chimomoCache = new CachedChimomo { CachedAtUtc = DateTime.UtcNow, Tracks = allTracks };
-                SaveChimomoCache();
-            }
-            else if (_chimomoCache == null || _chimomoCache.Tracks.Count == 0)
+            if (_chimomoCache == null || _chimomoCache.Tracks.Count == 0)
             {
                 throw new InvalidOperationException("Chimomo 云端曲库暂时无法连接，请稍后重试。");
             }
@@ -246,13 +254,13 @@ public sealed partial class OnlineLibraryService
                 if (subQueries.Count >= 3) break;
             }
         }
-        foreach (var sig in ExpandArtistSignatureTerms(query).Take(3))
+        foreach (var sig in ExpandArtistSignatureTerms(query).Take(8))
         {
             if (!subQueries.Contains(sig, StringComparer.OrdinalIgnoreCase))
                 subQueries.Add(sig);
         }
 
-        var tasks = subQueries.Take(5).Select(sq =>
+        var tasks = subQueries.Take(10).Select(sq =>
             SafeSearchAsync(() => FetchLyreEndpointAsync(
                 $"http://139.196.113.128:1200/search?name={Uri.EscapeDataString(sq)}",
                 timeoutCts.Token))).ToList();
@@ -889,6 +897,124 @@ public sealed partial class OnlineLibraryService
                 SourceName = src.Name,
                 DownloadUrl = dlUrl
             });
+        }
+        return list;
+    }
+
+    private static readonly string[] CommunitySheetRepos =
+    [
+        "Ai-Vonie/Sky1984-Sheets-Collection", // 16,098+ 首华语流行 / 动漫 / 游戏 / 流行社区琴谱
+        "Liang2uv/sky"                        // 699+ 首华语/光遇社区琴谱
+    ];
+
+    private async Task<List<OnlineTrackItem>> SearchSkyCommunitySheetsAsync(string query, bool forceRefresh, CancellationToken ct)
+    {
+        if (forceRefresh || _skySheetsCache == null || _skySheetsCache.Tracks.Count == 0 ||
+            DateTime.UtcNow - _skySheetsCache.CachedAtUtc > TimeSpan.FromDays(7))
+        {
+            try
+            {
+                var all = new List<CachedSkySheetTrack>(17000);
+                foreach (var repo in CommunitySheetRepos)
+                {
+                    try
+                    {
+                        using var req = CreateGitHubRequest($"https://api.github.com/repos/{repo}/git/trees/HEAD?recursive=1");
+                        using var resp = await SendWithRetryAsync(req, ct);
+                        if (!resp.IsSuccessStatusCode) continue;
+
+                        string json = await resp.Content.ReadAsStringAsync(ct);
+                        using var doc = JsonDocument.Parse(json);
+                        if (!doc.RootElement.TryGetProperty("tree", out var tree) || tree.ValueKind != JsonValueKind.Array)
+                            continue;
+
+                        foreach (var el in tree.EnumerateArray())
+                        {
+                            if (GetJsonStr(el, "type") != "blob") continue;
+                            string path = GetJsonStr(el, "path");
+                            if (string.IsNullOrWhiteSpace(path)) continue;
+
+                            // Skip short preview clips (0-35s) and non-sheet config/readme files
+                            if (path.Contains("/!0-", StringComparison.OrdinalIgnoreCase) ||
+                                path.Contains("/!15-", StringComparison.OrdinalIgnoreCase) ||
+                                path.Contains("/!25-", StringComparison.OrdinalIgnoreCase))
+                                continue;
+
+                            string ext = Path.GetExtension(path);
+                            if (!ext.Equals(".txt", StringComparison.OrdinalIgnoreCase) &&
+                                !ext.Equals(".skysheet", StringComparison.OrdinalIgnoreCase) &&
+                                !ext.Equals(".genshinsheet", StringComparison.OrdinalIgnoreCase) &&
+                                !ext.Equals(".json", StringComparison.OrdinalIgnoreCase))
+                                continue;
+
+                            string fname = Path.GetFileNameWithoutExtension(path);
+                            if (string.IsNullOrWhiteSpace(fname) ||
+                                fname.Equals("readme", StringComparison.OrdinalIgnoreCase) ||
+                                fname.Equals("license", StringComparison.OrdinalIgnoreCase) ||
+                                fname.Equals("requirements", StringComparison.OrdinalIgnoreCase) ||
+                                fname.Contains("package", StringComparison.OrdinalIgnoreCase) ||
+                                fname.Contains("config", StringComparison.OrdinalIgnoreCase))
+                                continue;
+
+                            var parts = path.Split('/');
+                            string cat = parts.Length >= 2 ? parts[1] : repo;
+                            all.Add(new CachedSkySheetTrack
+                            {
+                                Repo = repo,
+                                Path = path,
+                                Title = fname.Trim(),
+                                Category = cat
+                            });
+                        }
+                    }
+                    catch { }
+                }
+
+                if (all.Count > 0)
+                {
+                    _skySheetsCache = new CachedSkySheets { CachedAtUtc = DateTime.UtcNow, Tracks = all };
+                    SaveSkySheetsCache();
+                }
+            }
+            catch when (_skySheetsCache != null && _skySheetsCache.Tracks.Count > 0)
+            {
+                // Graceful fallback to existing local cache
+            }
+        }
+
+        if (_skySheetsCache == null || _skySheetsCache.Tracks.Count == 0)
+            return new List<OnlineTrackItem>();
+
+        var terms = ExpandSearchTerms(query);
+        terms.AddRange(ExpandArtistSignatureTerms(query));
+        var list = new List<OnlineTrackItem>();
+
+        bool browseMode = string.IsNullOrWhiteSpace(query);
+        foreach (var tr in _skySheetsCache.Tracks)
+        {
+            if (browseMode)
+            {
+                // When browsing with empty query, prioritize Chinese & Pop sheets (cap to 120 for snappy browse)
+                if (!tr.Category.Equals("Chinese", StringComparison.OrdinalIgnoreCase) &&
+                    !tr.Repo.Equals("Liang2uv/sky", StringComparison.OrdinalIgnoreCase))
+                    continue;
+            }
+            else if (!MatchesAnyTerm(tr.Title, terms) && !MatchesAnyTerm(tr.Path, terms))
+            {
+                continue;
+            }
+
+            list.Add(new OnlineTrackItem
+            {
+                Title = tr.Title,
+                Subtitle = $"社区琴谱库 · {tr.Category} · .skysheet",
+                SourceId = "sky1984",
+                SourceName = "社区琴谱库",
+                DownloadUrl = ConvertGitHubBlobToRawUrl("", tr.Repo, tr.Path)
+            });
+
+            if (browseMode && list.Count >= 120) break;
+            if (!browseMode && list.Count >= 200) break;
         }
         return list;
     }

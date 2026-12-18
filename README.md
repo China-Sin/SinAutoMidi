@@ -11,8 +11,8 @@
   - 主界面单独一行实时展示当前曲谱在当前游戏键位下的精确命中率（统一支持原音域与八度折返口径）。
   - 命中率低于设定阈值（默认 `85%`，可在设置中自定义 `50%–99%`）时，右侧醒目提示并展示一键 **`⚡ 智能移调`** 与 **`还原原调`** 按钮。
   - 支持在设置中开启「**切歌 / 换键位时低于阈值自动智能移调**」。
-- **内置多源全长在线曲库（免费直下 · 20 万+ 可搜规模）**
-  - 聚合 Chimomo 云端曲库、Lyre 玩家共享库、POP909 华语流行钢琴库、GitHub 精选 26 曲库 + 全站实时搜库、VGMusic、BitMidi（11 万+）、Internet Archive 开放 MIDI 典藏（10 万+）、Midis101、MidiWorld，全部为完整曲目，支持中英文歌手/曲名别名扩展与翻页浏览。
+- **内置多源全长在线曲库（免费直下 · 22 万+ 可搜规模）**
+  - 聚合 Chimomo 云端曲库、**社区琴谱库（1.68 万+ 首华语流行/动漫/游戏 `.skysheet` 直下直弹）**、Lyre 玩家共享库、POP909 华语流行钢琴库、GitHub 精选 35+ 曲库（含 250 首中文流行语料库）+ 全站实时搜库、VGMusic、BitMidi（11 万+）、Internet Archive 开放 MIDI 典藏（10 万+）、Midis101、MidiWorld，支持 12 位华语热门歌手代表作自动扩展搜索与翻页浏览。
   - 本地曲库支持万级曲谱流畅管理（`BulkObservableCollection` 批量刷新 + WPF 回收虚拟化 + 搜索防抖 + 多核并行元数据索引缓存）。
 - **多格式曲谱原生兼容（MIDI + 社区琴谱 + PDF / MusicXML）**
   - 原生直读社区流行琴谱 **`.skysheet` / `.genshinsheet` / `.json`**（兼容 Sky Studio / Genshin Music Nightly 经典 `songNotes`、v2+ `columns` / `notes` 编曲谱及 ToneJS MidiJSON），自动按声部分轨，支持目录监听、拖拽导入与浏览器下载自动入库。

@@ -25,11 +25,13 @@ public sealed partial class OnlineLibraryService : IDisposable
     private readonly string _vgCacheFile;
     private readonly string _pop909CacheFile;
     private readonly string _chimomoCacheFile;
+    private readonly string _skySheetsCacheFile;
 
     private Dictionary<string, CachedGitHubRepo> _githubCache = new(StringComparer.OrdinalIgnoreCase);
     private CachedVgMusic? _vgCache;
     private CachedPop909? _pop909Cache;
     private CachedChimomo? _chimomoCache;
+    private CachedSkySheets? _skySheetsCache;
 
     public int LastSearchTotalMatches { get; private set; }
 
@@ -79,6 +81,20 @@ public sealed partial class OnlineLibraryService : IDisposable
         public List<CachedChimomoTrack> Tracks { get; set; } = new();
     }
 
+    private sealed class CachedSkySheetTrack
+    {
+        public string Repo { get; set; } = string.Empty;
+        public string Path { get; set; } = string.Empty;
+        public string Title { get; set; } = string.Empty;
+        public string Category { get; set; } = string.Empty;
+    }
+
+    private sealed class CachedSkySheets
+    {
+        public DateTime CachedAtUtc { get; set; }
+        public List<CachedSkySheetTrack> Tracks { get; set; } = new();
+    }
+
     public OnlineLibraryService(OnlineLibraryConfig onlineConfig, string downloadRoot, string dataDir)
     {
         _onlineConfig = onlineConfig;
@@ -87,6 +103,7 @@ public sealed partial class OnlineLibraryService : IDisposable
         _vgCacheFile = Path.Combine(dataDir, "vgmusic_cache.json");
         _pop909CacheFile = Path.Combine(dataDir, "pop909_cache.json");
         _chimomoCacheFile = Path.Combine(dataDir, "chimomo_cache.json");
+        _skySheetsCacheFile = Path.Combine(dataDir, "sky_sheets_cache.json");
         Directory.CreateDirectory(_downloadRoot);
 
         _http = CreateClient(forceTls12: false, disablePool: false);
@@ -96,6 +113,7 @@ public sealed partial class OnlineLibraryService : IDisposable
         LoadVgCache();
         LoadPop909Cache();
         LoadChimomoCache();
+        LoadSkySheetsCache();
     }
 
     private static HttpClient CreateClient(bool forceTls12, bool disablePool, IWebProxy? explicitProxy = null)
@@ -201,6 +219,7 @@ public sealed partial class OnlineLibraryService : IDisposable
         {
             "all" => await SearchAllFreeSourcesAsync(query, forceRefresh, ct),
             "chimomo" => await SearchChimomoAsync(query, forceRefresh, ct),
+            "sky1984" => await SearchSkyCommunitySheetsAsync(query, forceRefresh, ct),
             "lyre" => await SearchLyreHubAsync(query, ct),
             "github_global" => await SearchGitHubGlobalMidisAsync(query, ct),
             "pop909" => await SearchPop909Async(query, forceRefresh, ct),
@@ -242,6 +261,7 @@ public sealed partial class OnlineLibraryService : IDisposable
             {
                 SafeSearchAsync(() => SearchPop909Async("", forceRefresh: false, ct)),
                 SafeSearchAsync(() => SearchChimomoAsync("", forceRefresh: false, ct)),
+                SafeSearchAsync(() => SearchSkyCommunitySheetsAsync("", forceRefresh: false, ct)),
                 SafeSearchAsync(() => SearchLyreHubAsync("", ct)),
                 SafeSearchAsync(() => SearchGitHubCuratedOnlyAsync("", forceRefresh, ct)),
                 SafeSearchAsync(() => SearchVgMusicAsync("", forceRefresh: false, ct))
@@ -250,13 +270,20 @@ public sealed partial class OnlineLibraryService : IDisposable
             return DeduplicateOnlineItems(browseBatches);
         }
 
-        // Parallel search across ALL full-length free Chinese Pop + Game + Global MIDI providers!
+        // Parallel search across ALL full-length free Chinese Pop + Community Sheets + Game + Global MIDI providers!
         var tasks = new List<Task<List<OnlineTrackItem>>>
         {
             SafeSearchAsync(() => SearchPop909Async(query, forceRefresh: false, ct)),
             SafeSearchAsync(() => SearchChimomoAsync(query, forceRefresh, ct)),
+            SafeSearchAsync(() => SearchSkyCommunitySheetsAsync(query, forceRefresh, ct)),
             SafeSearchAsync(() => SearchLyreHubAsync(query, ct)),
             SafeSearchAsync(() => SearchGitHubCuratedOnlyAsync(query, forceRefresh, ct)),
+            SafeSearchAsync(async () =>
+            {
+                using var ghCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                ghCts.CancelAfter(TimeSpan.FromSeconds(5));
+                return await SearchGitHubGlobalMidisAsync(query, ghCts.Token);
+            }),
             SafeSearchAsync(() => SearchBitMidiAsync(query, ct)),
             SafeSearchAsync(() => SearchInternetArchiveMidiAsync(query, ct)),
             SafeSearchAsync(() => SearchMidis101Async(query, ct)),
@@ -427,7 +454,16 @@ public sealed partial class OnlineLibraryService : IDisposable
             throw new InvalidOperationException("该曲目缺少有效下载地址。");
 
         byte[] bytes;
-        if (item.SourceId == "chimomo")
+        bool isCommunitySheet = item.SourceId == "sky1984";
+        if (isCommunitySheet)
+        {
+            byte[] rawBytes = await DownloadGitHubBytesWithFallbacksAsync(dlUrl, verifyMidiHeader: false, ct);
+            string sheetText = DecodeTextWithBom(rawBytes);
+            // Validate with our native CommunitySheetParser before saving
+            _ = CommunitySheetParser.ParseJson(sheetText, item.Title + ".skysheet");
+            bytes = Encoding.UTF8.GetBytes(sheetText);
+        }
+        else if (item.SourceId == "chimomo")
         {
             string json = await GetStringWithRetryAsync(dlUrl, ct);
             bytes = MidiWriter.FromToneJsJson(json);
@@ -451,7 +487,7 @@ public sealed partial class OnlineLibraryService : IDisposable
             bytes = await resp.Content.ReadAsByteArrayAsync(ct);
         }
 
-        if (bytes.Length < 14 || bytes[0] != 'M' || bytes[1] != 'T' || bytes[2] != 'h' || bytes[3] != 'd')
+        if (!isCommunitySheet && (bytes.Length < 14 || bytes[0] != 'M' || bytes[1] != 'T' || bytes[2] != 'h' || bytes[3] != 'd'))
         {
             throw new InvalidDataException("下载到的不是有效 MIDI 文件（可能需要先登录该站点或链接已失效）。");
         }
@@ -535,7 +571,19 @@ public sealed partial class OnlineLibraryService : IDisposable
         string file = SanitizeFileName(item.Title);
         if (file.Length > 90) file = file[..90].Trim();
         if (string.IsNullOrWhiteSpace(file)) file = "midi_track";
-        return Path.Combine(_downloadRoot, folder, file + ".mid");
+        string ext = item.SourceId == "sky1984" ? ".skysheet" : ".mid";
+        return Path.Combine(_downloadRoot, folder, file + ext);
+    }
+
+    private static string DecodeTextWithBom(byte[] raw)
+    {
+        if (raw.Length >= 2 && raw[0] == 0xFF && raw[1] == 0xFE)
+            return Encoding.Unicode.GetString(raw, 2, raw.Length - 2);
+        if (raw.Length >= 2 && raw[0] == 0xFE && raw[1] == 0xFF)
+            return Encoding.BigEndianUnicode.GetString(raw, 2, raw.Length - 2);
+        if (raw.Length >= 3 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF)
+            return Encoding.UTF8.GetString(raw, 3, raw.Length - 3);
+        return Encoding.UTF8.GetString(raw);
     }
 
     private HttpRequestMessage CreateGitHubRequest(string url)
@@ -679,6 +727,8 @@ public sealed partial class OnlineLibraryService : IDisposable
     private void SavePop909Cache() => SaveJsonCache(_pop909CacheFile, _pop909Cache);
     private void LoadChimomoCache() => _chimomoCache = LoadJsonCache<CachedChimomo>(_chimomoCacheFile);
     private void SaveChimomoCache() => SaveJsonCache(_chimomoCacheFile, _chimomoCache);
+    private void LoadSkySheetsCache() => _skySheetsCache = LoadJsonCache<CachedSkySheets>(_skySheetsCacheFile);
+    private void SaveSkySheetsCache() => SaveJsonCache(_skySheetsCacheFile, _skySheetsCache);
 
     public void Dispose()
     {
