@@ -121,7 +121,14 @@ public partial class OnlineAccountsWindow : Window
 
     private void BtnOpenGhTokenPage_Click(object sender, RoutedEventArgs e)
     {
-        Process.Start(new ProcessStartInfo("https://github.com/settings/tokens/new?description=SinAutoMidi&scopes=public_repo") { UseShellExecute = true });
+        try
+        {
+            Process.Start(new ProcessStartInfo("https://github.com/settings/tokens/new?description=SinAutoMidi&scopes=public_repo") { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            TxtDialogStatus.Text = $"无法打开浏览器：{ex.Message}";
+        }
     }
 
     private async void BtnGhLogin_Click(object sender, RoutedEventArgs e)

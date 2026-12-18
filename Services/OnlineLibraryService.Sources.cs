@@ -72,7 +72,7 @@ public sealed partial class OnlineLibraryService
             try
             {
                 List<string>? paths = null;
-                lock (listLock)
+                lock (_githubCacheLock)
                 {
                     if (_githubCache.TryGetValue(cand.FullName, out var cached) &&
                         DateTime.UtcNow - cached.CachedAtUtc < TimeSpan.FromHours(24))
@@ -83,7 +83,7 @@ public sealed partial class OnlineLibraryService
                 if (paths == null)
                 {
                     paths = await FetchGitHubRepoMidiPathsAsync(cand.FullName, ct);
-                    lock (listLock)
+                    lock (_githubCacheLock)
                     {
                         _githubCache[cand.FullName] = new CachedGitHubRepo { CachedAtUtc = DateTime.UtcNow, MidiPaths = paths };
                     }
@@ -347,7 +347,7 @@ public sealed partial class OnlineLibraryService
         var tasks = repos.Select(async repo =>
         {
             List<string>? paths = null;
-            lock (cacheLock)
+            lock (_githubCacheLock)
             {
                 if (!forceRefresh &&
                     _githubCache.TryGetValue(repo, out var cached) &&
@@ -364,7 +364,7 @@ public sealed partial class OnlineLibraryService
                 try
                 {
                     paths = await FetchGitHubRepoMidiPathsAsync(repo, ct);
-                    lock (cacheLock)
+                    lock (_githubCacheLock)
                     {
                         _githubCache[repo] = new CachedGitHubRepo { CachedAtUtc = DateTime.UtcNow, MidiPaths = paths };
                         cacheDirty = true;
@@ -372,7 +372,7 @@ public sealed partial class OnlineLibraryService
                 }
                 catch (Exception ex)
                 {
-                    lock (cacheLock)
+                    lock (_githubCacheLock)
                     {
                         if (_githubCache.TryGetValue(repo, out var stale) && stale.MidiPaths.Count > 0)
                             paths = stale.MidiPaths;

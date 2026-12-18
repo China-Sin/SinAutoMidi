@@ -463,74 +463,84 @@ public partial class MainWindow : Window
 
     private async void OpenSettingsDialog(int initialTab)
     {
-        var enabledTracks = _currentTracks.Where(t => t.IsEnabled).Select(t => t.Index).ToHashSet();
-        var knownPaths = _allLibrarySongs.Select(s => s.FilePath).ToList();
-        var dlg = new SettingsWindow(
-            _config,
-            _onlineService,
-            _webDavService,
-            knownPaths,
-            _currentSong,
-            _currentPreset,
-            _currentSpeed,
-            _transposeSemitones,
-            _octaveShift,
-            enabledTracks,
-            initialTab: initialTab)
+        try
         {
-            Owner = this
-        };
-
-        bool? res = dlg.ShowDialog();
-        if (dlg.WebDavSyncedLibrary)
-        {
-            RefreshLibrary();
-            if (_currentSong != null && _config.TryGetSongProfile(_currentSong.FilePath, _currentPreset.Id, out var syncedProf))
+            var enabledTracks = _currentTracks.Where(t => t.IsEnabled).Select(t => t.Index).ToHashSet();
+            var knownPaths = _allLibrarySongs.Select(s => s.FilePath).ToList();
+            var dlg = new SettingsWindow(
+                _config,
+                _onlineService,
+                _webDavService,
+                knownPaths,
+                _currentSong,
+                _currentPreset,
+                _currentSpeed,
+                _transposeSemitones,
+                _octaveShift,
+                enabledTracks,
+                initialTab: initialTab)
             {
-                _currentSpeed = syncedProf.Speed;
-                _transposeSemitones = syncedProf.TransposeSemitones;
-                _octaveShift = syncedProf.OctaveShift;
-                ApplySavedTrackSelection(syncedProf.EnabledTrackIndices);
+                Owner = this
+            };
+
+            bool? res = dlg.ShowDialog();
+            if (dlg.WebDavSyncedLibrary)
+            {
+                RefreshLibrary();
+                if (_currentSong != null && _config.TryGetSongProfile(_currentSong.FilePath, _currentPreset.Id, out var syncedProf))
+                {
+                    _currentSpeed = syncedProf.Speed;
+                    _transposeSemitones = syncedProf.TransposeSemitones;
+                    _octaveShift = syncedProf.OctaveShift;
+                    ApplySavedTrackSelection(syncedProf.EnabledTrackIndices);
+                    UpdateSongMetaText();
+                    UpdateParamsSummary();
+                    SyncFloatingBarSongInfo();
+                }
+            }
+
+            // Apply and persist settings BEFORE any async online refresh so changes are never lost or delayed
+            if (res == true)
+            {
+                _config.CountdownSeconds = dlg.ResultCountdownSeconds;
+                _config.PressMode = dlg.ResultPressMode;
+                _config.OutOfRange = dlg.ResultOutOfRange;
+                _config.SkipDrums = dlg.ResultSkipDrums;
+                _config.Semitone = dlg.ResultSemitone;
+                _config.OnlyWhenGameFocused = dlg.ResultOnlyWhenGameFocused;
+                _config.AutoSmartTransposeBelowThreshold = dlg.ResultAutoSmartTransposeBelowThreshold;
+                _config.SmartTransposeThresholdPercent = dlg.ResultSmartTransposeThresholdPercent;
+                _config.ChordSpreadMs = dlg.ResultChordSpreadMs;
+                _config.HumanizeMs = dlg.ResultHumanizeMs;
+                _config.SameKeyGapMs = dlg.ResultSameKeyGapMs;
+                _config.FloatingBarOpacity = dlg.ResultFloatingBarOpacity;
+                _floatingBar.SetBaseOpacity(_config.FloatingBarOpacity);
+                _config.Hotkeys = dlg.ResultHotkeys;
+
+                if (_config.AutoSmartTransposeBelowThreshold && _currentSong != null && !_config.TryGetSongProfile(_currentSong.FilePath, _currentPreset.Id, out _))
+                    TryAutoSmartTransposeIfBelowThreshold(silent: true);
+
+                ApplyHotkeys();
+                UpdateWebDavSyncTimer();
+                ApplyLiveTransposeIfPlaying();
                 UpdateSongMetaText();
                 UpdateParamsSummary();
                 SyncFloatingBarSongInfo();
+                ConfigStore.Save(_config);
+                SetStatus("设置已保存生效", StatusLevel.Success);
+            }
+
+            if (dlg.OnlineSourcesChanged)
+            {
+                InitOnlineSources();
+                if (PanelOnlineLibrary.Visibility == Visibility.Visible)
+                    await PerformOnlineSearchAsync(forceRefresh: true);
             }
         }
-        if (dlg.OnlineSourcesChanged)
+        catch (Exception ex)
         {
-            InitOnlineSources();
-            if (PanelOnlineLibrary.Visibility == Visibility.Visible)
-                await PerformOnlineSearchAsync(forceRefresh: true);
-        }
-
-        if (res == true)
-        {
-            _config.CountdownSeconds = dlg.ResultCountdownSeconds;
-            _config.PressMode = dlg.ResultPressMode;
-            _config.OutOfRange = dlg.ResultOutOfRange;
-            _config.SkipDrums = dlg.ResultSkipDrums;
-            _config.Semitone = dlg.ResultSemitone;
-            _config.OnlyWhenGameFocused = dlg.ResultOnlyWhenGameFocused;
-            _config.AutoSmartTransposeBelowThreshold = dlg.ResultAutoSmartTransposeBelowThreshold;
-            _config.SmartTransposeThresholdPercent = dlg.ResultSmartTransposeThresholdPercent;
-            _config.ChordSpreadMs = dlg.ResultChordSpreadMs;
-            _config.HumanizeMs = dlg.ResultHumanizeMs;
-            _config.SameKeyGapMs = dlg.ResultSameKeyGapMs;
-            _config.FloatingBarOpacity = dlg.ResultFloatingBarOpacity;
-            _floatingBar.SetBaseOpacity(_config.FloatingBarOpacity);
-            _config.Hotkeys = dlg.ResultHotkeys;
-
-            if (_config.AutoSmartTransposeBelowThreshold && _currentSong != null && !_config.TryGetSongProfile(_currentSong.FilePath, _currentPreset.Id, out _))
-                TryAutoSmartTransposeIfBelowThreshold(silent: true);
-
-            ApplyHotkeys();
-            UpdateWebDavSyncTimer();
-            ApplyLiveTransposeIfPlaying();
-            UpdateSongMetaText();
-            UpdateParamsSummary();
-            SyncFloatingBarSongInfo();
-            ConfigStore.Save(_config);
-            SetStatus("设置已保存生效", StatusLevel.Success);
+            App.WriteCrashLog("OpenSettingsDialog", ex);
+            SetStatus($"应用设置异常：{ex.Message}", StatusLevel.Error);
         }
     }
 

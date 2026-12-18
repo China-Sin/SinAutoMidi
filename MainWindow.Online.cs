@@ -350,7 +350,14 @@ public partial class MainWindow
         string q = TxtOnlineSearch.Text.Trim();
         string kw = string.IsNullOrEmpty(q) ? "原神 永劫无间 midi" : $"{q} midi";
         string url = $"https://search.bilibili.com/all?keyword={Uri.EscapeDataString(kw)}";
-        Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
-        SetStatus($"已在浏览器打开 B 站搜索「{kw}」（免费 · UP 主网盘分享）", StatusLevel.Info);
+        try
+        {
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            SetStatus($"已在浏览器打开 B 站搜索「{kw}」（免费 · UP 主网盘分享）", StatusLevel.Info);
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"无法打开浏览器：{ex.Message}", StatusLevel.Warning);
+        }
     }
 }

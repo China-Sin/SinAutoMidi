@@ -190,6 +190,7 @@ public partial class SettingsWindow : Window
         try
         {
             var res = await _webDavService.TestConnectionAsync(_config.WebDav, PwdWebDavPass.Password);
+            if (!IsLoaded) return;
             TxtWebDavStatus.Text = res.Message;
             if (res.Success)
             {
@@ -198,9 +199,13 @@ public partial class SettingsWindow : Window
                 ConfigStore.Save(_config);
             }
         }
+        catch (Exception ex)
+        {
+            if (IsLoaded) TxtWebDavStatus.Text = $"测试异常：{ex.Message}";
+        }
         finally
         {
-            SetWebDavButtonsEnabled(true);
+            if (IsLoaded) SetWebDavButtonsEnabled(true);
         }
     }
 
@@ -213,12 +218,17 @@ public partial class SettingsWindow : Window
         try
         {
             var res = await _webDavService.UploadFavoritesAsync(_config);
+            if (!IsLoaded) return;
             TxtWebDavStatus.Text = res.Message;
             RefreshWebDavLastSyncText();
         }
+        catch (Exception ex)
+        {
+            if (IsLoaded) TxtWebDavStatus.Text = $"上传异常：{ex.Message}";
+        }
         finally
         {
-            SetWebDavButtonsEnabled(true);
+            if (IsLoaded) SetWebDavButtonsEnabled(true);
         }
     }
 
@@ -231,13 +241,18 @@ public partial class SettingsWindow : Window
         try
         {
             var res = await _webDavService.SyncFavoritesAsync(_config, _knownLocalPaths);
+            if (!IsLoaded) return;
             TxtWebDavStatus.Text = res.Message;
             RefreshWebDavLastSyncText();
             if (res.Success) WebDavSyncedLibrary = true;
         }
+        catch (Exception ex)
+        {
+            if (IsLoaded) TxtWebDavStatus.Text = $"同步异常：{ex.Message}";
+        }
         finally
         {
-            SetWebDavButtonsEnabled(true);
+            if (IsLoaded) SetWebDavButtonsEnabled(true);
         }
     }
 

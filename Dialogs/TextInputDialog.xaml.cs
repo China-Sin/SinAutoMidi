@@ -1,5 +1,7 @@
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Interop;
+using MidiAutoPlayer.Services;
 
 namespace MidiAutoPlayer.Dialogs;
 
@@ -7,12 +9,16 @@ public partial class TextInputDialog : Window
 {
     public string InputText => TxtInput.Text.Trim();
 
-    public TextInputDialog(string title, string prompt, string initial = "")
+    public TextInputDialog(string title, string prompt, string initial = "", bool isDarkTheme = true)
     {
         InitializeComponent();
         Title = title;
         TxtPrompt.Text = prompt;
         TxtInput.Text = initial;
+        SourceInitialized += (_, _) =>
+        {
+            WindowBoundsHelper.SetImmersiveDarkTitleBar(new WindowInteropHelper(this).Handle, isDarkTheme);
+        };
         Loaded += (_, _) =>
         {
             TxtInput.Focus();

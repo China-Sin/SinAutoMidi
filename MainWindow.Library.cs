@@ -142,7 +142,7 @@ public partial class MainWindow
 
     private PlaylistModel? CreateNewPlaylistInteractive()
     {
-        var dlg = new TextInputDialog("新建曲库列表", "请输入新列表名称（例如：原神常弹、古筝曲目）：") { Owner = this };
+        var dlg = new TextInputDialog("新建曲库列表", "请输入新列表名称（例如：原神常弹、古筝曲目）：", "", _config.IsDarkTheme) { Owner = this };
         if (dlg.ShowDialog() != true || string.IsNullOrWhiteSpace(dlg.InputText))
             return null;
 
@@ -177,7 +177,7 @@ public partial class MainWindow
         var pl = _config.Playlists.FirstOrDefault(p => p.Id == id);
         if (pl == null) return;
 
-        var dlg = new TextInputDialog("重命名列表", "请输入新的列表名称：", pl.Name) { Owner = this };
+        var dlg = new TextInputDialog("重命名列表", "请输入新的列表名称：", pl.Name, _config.IsDarkTheme) { Owner = this };
         if (dlg.ShowDialog() != true || string.IsNullOrWhiteSpace(dlg.InputText)) return;
 
         string newName = dlg.InputText.Trim();
@@ -810,7 +810,16 @@ public partial class MainWindow
     private void MenuLibraryOpenFolder_Click(object sender, RoutedEventArgs e)
     {
         if (LstLibrary.SelectedItem is LibrarySongItem item && File.Exists(item.FilePath))
-            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{item.FilePath}\"") { UseShellExecute = true });
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{item.FilePath}\"") { UseShellExecute = true });
+            }
+            catch (Exception ex)
+            {
+                SetStatus($"无法打开所在文件夹：{ex.Message}", StatusLevel.Warning);
+            }
+        }
     }
 
     private void SetBatchMode(bool on)
@@ -1036,7 +1045,8 @@ public partial class MainWindow
         var dlg = new TextInputDialog(
             "自定义曲谱名称",
             $"输入自定义名称（将显示为「自定义名（{orig}）」），留空可恢复原名：",
-            string.IsNullOrEmpty(existingCustom) ? orig : existingCustom)
+            string.IsNullOrEmpty(existingCustom) ? orig : existingCustom,
+            _config.IsDarkTheme)
         {
             Owner = this
         };

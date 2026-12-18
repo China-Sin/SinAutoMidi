@@ -27,6 +27,7 @@ public sealed partial class OnlineLibraryService : IDisposable
     private readonly string _chimomoCacheFile;
     private readonly string _skySheetsCacheFile;
 
+    private readonly object _githubCacheLock = new();
     private Dictionary<string, CachedGitHubRepo> _githubCache = new(StringComparer.OrdinalIgnoreCase);
     private CachedVgMusic? _vgCache;
     private CachedPop909? _pop909Cache;
@@ -711,16 +712,34 @@ public sealed partial class OnlineLibraryService : IDisposable
     private static void SaveJsonCache<T>(string path, T? value) where T : class
     {
         if (value == null) return;
-        try { File.WriteAllText(path, JsonSerializer.Serialize(value)); }
+        try
+        {
+            string? dir = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            string tmp = $"{path}.{Guid.NewGuid():N}.tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(value));
+            File.Move(tmp, path, overwrite: true);
+        }
         catch { }
     }
 
-    private void LoadGitHubCache() =>
-        _githubCache = new Dictionary<string, CachedGitHubRepo>(
+    private void LoadGitHubCache()
+    {
+        var loaded = new Dictionary<string, CachedGitHubRepo>(
             LoadJsonCache<Dictionary<string, CachedGitHubRepo>>(_cacheFile) ?? new(),
             StringComparer.OrdinalIgnoreCase);
+        lock (_githubCacheLock) { _githubCache = loaded; }
+    }
 
-    private void SaveGitHubCache() => SaveJsonCache(_cacheFile, _githubCache);
+    private void SaveGitHubCache()
+    {
+        Dictionary<string, CachedGitHubRepo> snapshot;
+        lock (_githubCacheLock)
+        {
+            snapshot = new Dictionary<string, CachedGitHubRepo>(_githubCache, StringComparer.OrdinalIgnoreCase);
+        }
+        SaveJsonCache(_cacheFile, snapshot);
+    }
     private void LoadVgCache() => _vgCache = LoadJsonCache<CachedVgMusic>(_vgCacheFile);
     private void SaveVgCache() => SaveJsonCache(_vgCacheFile, _vgCache);
     private void LoadPop909Cache() => _pop909Cache = LoadJsonCache<CachedPop909>(_pop909CacheFile);

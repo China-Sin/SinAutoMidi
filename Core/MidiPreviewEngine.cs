@@ -132,7 +132,6 @@ public sealed class MidiPreviewEngine : IDisposable
         if (cts != null)
         {
             try { cts.Cancel(); } catch { }
-            cts.Dispose();
         }
         var w = _worker;
         _worker = null;
@@ -140,6 +139,7 @@ public sealed class MidiPreviewEngine : IDisposable
         {
             w.Join(400);
         }
+        try { cts?.Dispose(); } catch { }
 
         if (_isPlaying)
         {

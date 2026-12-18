@@ -591,7 +591,6 @@ public sealed class PlaybackEngine : IDisposable
         if (cts != null)
         {
             try { cts.Cancel(); } catch { }
-            cts.Dispose();
         }
         var w = _worker;
         _worker = null;
@@ -599,6 +598,7 @@ public sealed class PlaybackEngine : IDisposable
         {
             w.Join(400);
         }
+        try { cts?.Dispose(); } catch { }
     }
 
     private void SetState(PlaybackState next)
