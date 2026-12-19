@@ -374,7 +374,9 @@ public sealed class WebDavSyncService : IDisposable
                         Speed = kv.Value.Speed,
                         TransposeSemitones = kv.Value.TransposeSemitones,
                         OctaveShift = kv.Value.OctaveShift,
-                        EnabledTrackIndices = kv.Value.EnabledTrackIndices != null ? new List<int>(kv.Value.EnabledTrackIndices) : null
+                        EnabledTrackIndices = kv.Value.EnabledTrackIndices != null ? new List<int>(kv.Value.EnabledTrackIndices) : null,
+                        LoopStartMs = kv.Value.LoopStartMs,
+                        LoopEndMs = kv.Value.LoopEndMs
                     };
                 }
                 catch { }
@@ -399,7 +401,9 @@ public sealed class WebDavSyncService : IDisposable
                         Speed = kv.Value.Speed,
                         TransposeSemitones = kv.Value.TransposeSemitones,
                         OctaveShift = kv.Value.OctaveShift,
-                        EnabledTrackIndices = kv.Value.EnabledTrackIndices != null ? new List<int>(kv.Value.EnabledTrackIndices) : null
+                        EnabledTrackIndices = kv.Value.EnabledTrackIndices != null ? new List<int>(kv.Value.EnabledTrackIndices) : null,
+                        LoopStartMs = kv.Value.LoopStartMs,
+                        LoopEndMs = kv.Value.LoopEndMs
                     };
                 }
                 catch { }
@@ -453,7 +457,7 @@ public sealed class WebDavSyncService : IDisposable
                 if (hashToLocalPath.TryGetValue(kv.Key, out var lp) && File.Exists(lp) && !config.TryGetSongProfile(lp, out _))
                 {
                     double spd = kv.Value.Speed > 0 ? kv.Value.Speed : 1.0;
-                    config.SetSongProfile(lp, null, spd, kv.Value.TransposeSemitones, kv.Value.OctaveShift, kv.Value.EnabledTrackIndices);
+                    config.SetSongProfile(lp, null, spd, kv.Value.TransposeSemitones, kv.Value.OctaveShift, kv.Value.EnabledTrackIndices, kv.Value.LoopStartMs, kv.Value.LoopEndMs);
                 }
             }
         }
@@ -475,7 +479,7 @@ public sealed class WebDavSyncService : IDisposable
                 if (!hasLocalScoped)
                 {
                     double spd = kv.Value.Speed > 0 ? kv.Value.Speed : 1.0;
-                    config.SetSongProfile(lp, presetId, spd, kv.Value.TransposeSemitones, kv.Value.OctaveShift, kv.Value.EnabledTrackIndices);
+                    config.SetSongProfile(lp, presetId, spd, kv.Value.TransposeSemitones, kv.Value.OctaveShift, kv.Value.EnabledTrackIndices, kv.Value.LoopStartMs, kv.Value.LoopEndMs);
                 }
             }
         }

@@ -56,9 +56,34 @@ public partial class MainWindow
             _currentSpeed,
             _transposeSemitones,
             _octaveShift,
-            GetCustomEnabledTrackSelection());
+            GetCustomEnabledTrackSelection(),
+            _loopStartMs,
+            _loopEndMs);
         ConfigStore.Save(_config);
         ScheduleAutoUploadFavorites();
+    }
+
+    private void ApplySavedLoopRange(double? loopStartMs, double? loopEndMs)
+    {
+        if (_currentSong == null || !loopStartMs.HasValue)
+        {
+            _loopStartMs = null;
+            _loopEndMs = null;
+            UpdateLoopVisuals();
+            return;
+        }
+
+        double maxA = Math.Max(0, _currentSong.DurationMs - 300);
+        _loopStartMs = Math.Clamp(loopStartMs.Value, 0, maxA);
+        if (loopEndMs.HasValue && loopEndMs.Value > _loopStartMs.Value + 200)
+        {
+            _loopEndMs = Math.Clamp(loopEndMs.Value, _loopStartMs.Value + 200, _currentSong.DurationMs);
+        }
+        else
+        {
+            _loopEndMs = null;
+        }
+        UpdateLoopVisuals();
     }
 
     private void SldQuickSpeed_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -129,11 +154,8 @@ public partial class MainWindow
         {
             _previewEngine.Stop();
             var song = MidiParser.ParseFile(filePath);
-            bool isDifferentSong = _currentSong == null ||
-                !AppConfig.NormalizePath(_currentSong.FilePath).Equals(AppConfig.NormalizePath(filePath), StringComparison.OrdinalIgnoreCase);
             _currentSong = song;
             _engine.LoadSong(song);
-            if (isDifferentSong) ClearLoopRange(notify: false);
 
             _currentTracks.Clear();
             foreach (var tr in song.Tracks) _currentTracks.Add(tr);
@@ -145,6 +167,7 @@ public partial class MainWindow
                 _transposeSemitones = savedProfile.TransposeSemitones;
                 _octaveShift = savedProfile.OctaveShift;
                 ApplySavedTrackSelection(savedProfile.EnabledTrackIndices);
+                ApplySavedLoopRange(savedProfile.LoopStartMs, savedProfile.LoopEndMs);
                 _lastTransposeWasAuto = false;
             }
             else
@@ -152,6 +175,8 @@ public partial class MainWindow
                 _currentSpeed = 1.0;
                 _transposeSemitones = 0;
                 _octaveShift = 0;
+                ApplySavedTrackSelection(null);
+                ApplySavedLoopRange(null, null);
                 _lastTransposeWasAuto = false;
 
                 if (autoSmartTranspose)
@@ -810,6 +835,7 @@ public partial class MainWindow
         }
         UpdateLoopVisuals();
         ApplyLiveTransposeIfPlaying();
+        SaveCurrentSongProfile();
         SetStatus($"已设 A 点：{LibrarySongItem.FormatMs(_loopStartMs.Value)}");
     }
 
@@ -826,6 +852,7 @@ public partial class MainWindow
         _loopEndMs = Math.Clamp(cur, _loopStartMs.Value + 200, _currentSong.DurationMs);
         UpdateLoopVisuals();
         ApplyLiveTransposeIfPlaying();
+        SaveCurrentSongProfile();
         SetStatus($"已启用 A-B 区间循环：{LibrarySongItem.FormatMs(_loopStartMs.Value)} ~ {LibrarySongItem.FormatMs(_loopEndMs.Value)}", StatusLevel.Success);
     }
 
@@ -837,7 +864,11 @@ public partial class MainWindow
         _loopEndMs = null;
         UpdateLoopVisuals();
         ApplyLiveTransposeIfPlaying();
-        if (notify) SetStatus("已清除 A-B 区间循环");
+        if (notify)
+        {
+            SaveCurrentSongProfile();
+            SetStatus("已清除 A-B 区间循环");
+        }
     }
 
     private double GetCurrentActivePositionMs()
@@ -927,12 +958,16 @@ public partial class MainWindow
             _transposeSemitones = savedProfile.TransposeSemitones;
             _octaveShift = savedProfile.OctaveShift;
             ApplySavedTrackSelection(savedProfile.EnabledTrackIndices);
+            ApplySavedLoopRange(savedProfile.LoopStartMs, savedProfile.LoopEndMs);
             restoredProfile = true;
         }
         else
         {
+            _currentSpeed = 1.0;
             _transposeSemitones = 0;
             _octaveShift = 0;
+            ApplySavedTrackSelection(null);
+            ApplySavedLoopRange(null, null);
             autoApplied = _config.AutoSmartTransposeBelowThreshold && TryAutoSmartTransposeIfBelowThreshold(silent: true);
         }
 

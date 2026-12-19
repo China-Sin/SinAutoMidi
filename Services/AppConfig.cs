@@ -76,6 +76,8 @@ public sealed class SongPlaybackProfile
     public int TransposeSemitones { get; set; } = 0;
     public int OctaveShift { get; set; } = 0;
     public List<int>? EnabledTrackIndices { get; set; }
+    public double? LoopStartMs { get; set; }
+    public double? LoopEndMs { get; set; }
 }
 
 public sealed class SavedWindowRect
@@ -291,13 +293,22 @@ public sealed class AppConfig
         if (string.IsNullOrWhiteSpace(filePath)) return false;
         string norm = NormalizePath(filePath);
 
-        static SongPlaybackProfile Sanitize(SongPlaybackProfile src) => new()
+        static SongPlaybackProfile Sanitize(SongPlaybackProfile src)
         {
-            Speed = Math.Round(Math.Clamp(src.Speed, 0.5, 2.0), 2),
-            TransposeSemitones = Math.Clamp(src.TransposeSemitones, -12, 12),
-            OctaveShift = Math.Clamp(src.OctaveShift, -2, 2),
-            EnabledTrackIndices = src.EnabledTrackIndices != null ? new List<int>(src.EnabledTrackIndices) : null
-        };
+            double? loopA = src.LoopStartMs.HasValue && src.LoopStartMs.Value >= 0 ? Math.Round(src.LoopStartMs.Value, 1) : null;
+            double? loopB = src.LoopEndMs.HasValue && loopA.HasValue && src.LoopEndMs.Value > loopA.Value + 200
+                ? Math.Round(src.LoopEndMs.Value, 1)
+                : null;
+            return new()
+            {
+                Speed = Math.Round(Math.Clamp(src.Speed, 0.5, 2.0), 2),
+                TransposeSemitones = Math.Clamp(src.TransposeSemitones, -12, 12),
+                OctaveShift = Math.Clamp(src.OctaveShift, -2, 2),
+                EnabledTrackIndices = src.EnabledTrackIndices != null ? new List<int>(src.EnabledTrackIndices) : null,
+                LoopStartMs = loopA,
+                LoopEndMs = loopB
+            };
+        }
 
         // 1. Prefer preset-scoped profile: (FilePath + PresetId)
         if (!string.IsNullOrWhiteSpace(presetId) && SongPresetProfiles != null)
@@ -329,7 +340,7 @@ public sealed class AppConfig
     }
 
     public void SetSongProfile(string? filePath, double speed, int transposeSemitones, int octaveShift) =>
-        SetSongProfile(filePath, null, speed, transposeSemitones, octaveShift, null);
+        SetSongProfile(filePath, null, speed, transposeSemitones, octaveShift, null, null, null);
 
     public void SetSongProfile(
         string? filePath,
@@ -337,7 +348,9 @@ public sealed class AppConfig
         double speed,
         int transposeSemitones,
         int octaveShift,
-        IEnumerable<int>? enabledTrackIndices = null)
+        IEnumerable<int>? enabledTrackIndices = null,
+        double? loopStartMs = null,
+        double? loopEndMs = null)
     {
         if (string.IsNullOrWhiteSpace(filePath)) return;
         string norm = NormalizePath(filePath);
@@ -346,7 +359,16 @@ public sealed class AppConfig
         int clampedTrans = Math.Clamp(transposeSemitones, -12, 12);
         int clampedOct = Math.Clamp(octaveShift, -2, 2);
         var tracksList = enabledTrackIndices?.Distinct().OrderBy(i => i).ToList();
-        bool isDefault = Math.Abs(clampedSpeed - 1.0) < 0.001 && clampedTrans == 0 && clampedOct == 0 && tracksList == null;
+        double? cleanLoopA = loopStartMs.HasValue && loopStartMs.Value >= 0 ? Math.Round(loopStartMs.Value, 1) : null;
+        double? cleanLoopB = loopEndMs.HasValue && cleanLoopA.HasValue && loopEndMs.Value > cleanLoopA.Value + 200
+            ? Math.Round(loopEndMs.Value, 1)
+            : null;
+        bool isDefault = Math.Abs(clampedSpeed - 1.0) < 0.001
+            && clampedTrans == 0
+            && clampedOct == 0
+            && tracksList == null
+            && !cleanLoopA.HasValue
+            && !cleanLoopB.HasValue;
 
         if (!string.IsNullOrWhiteSpace(presetId))
         {
@@ -361,7 +383,9 @@ public sealed class AppConfig
                     Speed = clampedSpeed,
                     TransposeSemitones = clampedTrans,
                     OctaveShift = clampedOct,
-                    EnabledTrackIndices = tracksList
+                    EnabledTrackIndices = tracksList,
+                    LoopStartMs = cleanLoopA,
+                    LoopEndMs = cleanLoopB
                 };
             }
             return;
@@ -380,7 +404,9 @@ public sealed class AppConfig
             Speed = clampedSpeed,
             TransposeSemitones = clampedTrans,
             OctaveShift = clampedOct,
-            EnabledTrackIndices = tracksList
+            EnabledTrackIndices = tracksList,
+            LoopStartMs = cleanLoopA,
+            LoopEndMs = cleanLoopB
         };
     }
 

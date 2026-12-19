@@ -697,8 +697,8 @@ try
 
         var cfgA = new AppConfig();
         cfgA.AddFavorite(syncTestFile);
-        cfgA.SetSongProfile(syncTestFile, "genshin_21", 1.15, 2, -1, [0, 2]);
-        cfgA.SetSongProfile(syncTestFile, "naraka_36", 0.95, -3, 1, [1]);
+        cfgA.SetSongProfile(syncTestFile, "genshin_21", 1.15, 2, -1, [0, 2], 12500.0, 48000.0);
+        cfgA.SetSongProfile(syncTestFile, "naraka_36", 0.95, -3, 1, [1], 5000.0, 22000.0);
 
         var manifest = new WebDavSyncManifest { Version = 3, UpdatedUtc = DateTime.UtcNow.ToString("O") };
         var pathToHash = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [AppConfig.NormalizePath(syncTestFile)] = sha };
@@ -715,8 +715,9 @@ try
                && Math.Abs(profB21.Speed - 1.15) < 0.001
                && profB21.TransposeSemitones == 2
                && profB21.OctaveShift == -1
-               && profB21.EnabledTrackIndices != null && profB21.EnabledTrackIndices.SequenceEqual([0, 2]),
-            "WebDAV MergeRemoteManifestIntoConfig restores SongPresetProfiles & EnabledTrackIndices");
+               && profB21.EnabledTrackIndices != null && profB21.EnabledTrackIndices.SequenceEqual([0, 2])
+               && profB21.LoopStartMs == 12500.0 && profB21.LoopEndMs == 48000.0,
+            "WebDAV MergeRemoteManifestIntoConfig restores SongPresetProfiles, EnabledTrackIndices & A-B Loop");
 
         // Tombstone propagation: unfavoriting on device A removes from device B on merge
         cfgB.AddFavorite(syncTestFile);

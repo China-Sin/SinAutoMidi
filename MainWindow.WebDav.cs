@@ -166,6 +166,7 @@ public partial class MainWindow
                     _transposeSemitones = syncedProf.TransposeSemitones;
                     _octaveShift = syncedProf.OctaveShift;
                     ApplySavedTrackSelection(syncedProf.EnabledTrackIndices);
+                    ApplySavedLoopRange(syncedProf.LoopStartMs, syncedProf.LoopEndMs);
                     UpdateSongMetaText();
                     UpdateParamsSummary();
                     SyncFloatingBarSongInfo();
