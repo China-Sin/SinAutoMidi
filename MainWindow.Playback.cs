@@ -375,6 +375,18 @@ public partial class MainWindow
 
     // ---------------- Playback Actions ----------------
 
+    private void TryFocusGameWindowOnce()
+    {
+        try
+        {
+            if (Win32Input.TryFocusTargetGameWindow(_currentPreset.TargetProcessNames, out var procName))
+            {
+                SetStatus($"已自动切换至游戏窗口（{procName}）", StatusLevel.Info);
+            }
+        }
+        catch { }
+    }
+
     private async void TogglePlayPause()
     {
         try
@@ -401,7 +413,10 @@ public partial class MainWindow
                 }
             }
 
+            bool willStartOrResume = _engine.State is PlaybackState.Stopped or PlaybackState.Paused;
             _previewEngine.Stop();
+            if (willStartOrResume)
+                TryFocusGameWindowOnce();
             _engine.PlayOrPause(_currentPreset, BuildPlaybackOptions());
         }
         catch (Exception ex)
@@ -429,6 +444,8 @@ public partial class MainWindow
         else
         {
             _previewEngine.Stop();
+            if (!skipCountdown)
+                TryFocusGameWindowOnce();
             _engine.StartFromBeginning(_currentPreset, BuildPlaybackOptions(), skipCountdown: skipCountdown);
         }
     }

@@ -81,6 +81,29 @@ public static class Win32Input
     [DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
 
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool BringWindowToTop(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsIconic(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetCurrentThreadId();
+
+    private const int SW_RESTORE = 9;
+
     [DllImport("winmm.dll")]
     public static extern uint timeBeginPeriod(uint uPeriod);
 
@@ -138,6 +161,99 @@ public static class Win32Input
         }
 
         return (pid, procName);
+    }
+
+    public static void InvalidateForegroundCache()
+    {
+        lock (ForegroundCacheLock)
+        {
+            _cachedForegroundHwnd = IntPtr.Zero;
+            _cachedForegroundTickMs = 0;
+        }
+    }
+
+    /// <summary>
+    /// 尝试将当前键位方案对应的目标游戏窗口切换至前台一次。
+    /// 若游戏已在前台则直接返回；若未运行目标游戏则静默返回 false。
+    /// </summary>
+    public static bool TryFocusTargetGameWindow(IReadOnlyList<string>? targetProcessNames, out string focusedProcessName)
+    {
+        focusedProcessName = string.Empty;
+        if (targetProcessNames == null || targetProcessNames.Count == 0)
+            return false;
+        var targets = targetProcessNames;
+
+        // Already focused on target game -> no-op
+        var (_, fgProc) = GetForegroundProcessInfo();
+        if (!string.IsNullOrEmpty(fgProc) &&
+            targets.Any(t => string.Equals(t, fgProc, StringComparison.OrdinalIgnoreCase)))
+        {
+            focusedProcessName = fgProc;
+            return false;
+        }
+
+        foreach (var targetName in targets)
+        {
+            if (string.IsNullOrWhiteSpace(targetName)) continue;
+            Process[] procs;
+            try { procs = Process.GetProcessesByName(targetName); }
+            catch { continue; }
+
+            try
+            {
+                foreach (var proc in procs)
+                {
+                    IntPtr hwnd = IntPtr.Zero;
+                    try { hwnd = proc.MainWindowHandle; }
+                    catch { continue; }
+
+                    if (hwnd == IntPtr.Zero || !IsWindowVisible(hwnd)) continue;
+
+                    if (IsIconic(hwnd))
+                    {
+                        ShowWindow(hwnd, SW_RESTORE);
+                    }
+
+                    bool ok = SetForegroundWindow(hwnd);
+                    if (!ok || GetForegroundWindow() != hwnd)
+                    {
+                        uint curTid = GetCurrentThreadId();
+                        uint targetTid = GetWindowThreadProcessId(hwnd, out _);
+                        uint fgTid = GetWindowThreadProcessId(GetForegroundWindow(), out _);
+                        bool attachedFg = false;
+                        bool attachedTarget = false;
+                        try
+                        {
+                            if (fgTid != 0 && fgTid != curTid)
+                                attachedFg = AttachThreadInput(curTid, fgTid, true);
+                            if (targetTid != 0 && targetTid != curTid && targetTid != fgTid)
+                                attachedTarget = AttachThreadInput(curTid, targetTid, true);
+
+                            BringWindowToTop(hwnd);
+                            SetForegroundWindow(hwnd);
+                        }
+                        finally
+                        {
+                            if (attachedTarget) AttachThreadInput(curTid, targetTid, false);
+                            if (attachedFg) AttachThreadInput(curTid, fgTid, false);
+                        }
+                    }
+
+                    InvalidateForegroundCache();
+                    focusedProcessName = proc.ProcessName;
+                    return true;
+                }
+            }
+            finally
+            {
+                foreach (var p in procs)
+                {
+                    try { p.Dispose(); } catch { }
+                }
+            }
+        }
+
+        return false;
     }
 
     public static void SendKeyEvents(IReadOnlyList<(ushort Vk, bool KeyUp)> events)
